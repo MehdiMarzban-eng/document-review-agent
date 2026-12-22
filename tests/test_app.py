@@ -28,12 +28,16 @@ class AppTests(unittest.TestCase):
             rendered = " ".join(str(item.value) for group in (app.markdown, app.caption, app.text, app.error) for item in group)
             self.assertNotIn("synthetic-test-secret", rendered)
 
-    @patch("urllib.request.urlopen", side_effect=OSError("offline"))
-    def test_cloud_review_and_clear_preserves_allowance(self, release):
+    def test_cloud_review_and_clear_preserves_allowance(self):
 
         with patch.dict("os.environ", {"DOCUMENT_REVIEW_HOSTED": "1"}), patch("providers.Gemini", return_value=Walkthrough()):
             app = self.app(hosted=True)
             self.assertFalse(app.selectbox)
+            links = " ".join(item.value for item in app.markdown)
+            for extension in ("exe", "dmg"):
+                self.assertIn(f"/local-preview-v0.4.0/Document-Review-Setup.{extension}", links)
+            self.assertIn("41 MB", links)
+            self.assertTrue(any("Optional local AI" in item.value for item in app.caption))
             app.radio(key="source_choice").set_value("Try the example reports").run()
             app.checkbox(key="gemini_consent").check().run()
             app.button(key="review_start").click().run(timeout=30)

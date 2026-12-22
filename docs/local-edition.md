@@ -1,10 +1,8 @@
 # Local edition v0.4.0
 
-[Windows and Mac releases](https://github.com/MehdiMarzban-eng/document-review-agent/releases) · [v0.4.0 build status](https://github.com/MehdiMarzban-eng/document-review-agent/actions/runs/50944698177)
+[Windows](https://github.com/MehdiMarzban-eng/document-review-agent/releases/download/local-preview-v0.4.0/Document-Review-Setup.exe) · [Mac](https://github.com/MehdiMarzban-eng/document-review-agent/releases/download/local-preview-v0.4.0/Document-Review-Setup.dmg)
 
-Choose the v0.4.0 EXE for Windows or DMG for Mac once published. Older builds require multi-gigabyte AI downloads.
-
-Run the Windows installer or drag the Mac app to Applications and open it. Choose **Install**. The native app and Python runtime download once, about 40 MB on Windows or 45 MB on Mac. Review opens immediately. No model, GPU or API key is required for search.
+Run the Windows installer or drag the Mac app to Applications and open it. Choose **Install**. The native app and Python runtime download once, about 41 MB on Windows or 45 MB on Mac. Review opens immediately. No model, GPU or API key is required for search.
 
 1. **Add documents** accepts text-readable PDFs, TXT and Markdown. Uncheck any files to exclude.
 2. Use **Find passages** for keywords such as "inference latency" or enter "What is the main takeaway?" to see a representative excerpt per file. Search shows the words extracted from each source. Click a citation to inspect its context. Missing matches can mean the wording differs.

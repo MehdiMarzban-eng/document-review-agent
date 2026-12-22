@@ -71,43 +71,22 @@ st.title("Document Review Agent")
 st.write("Ask a question about your documents. Get findings with citations you can open and check.")
 st.caption("Compare reports, check a claim, or find missing evidence.")
 
-@st.cache_data(ttl=300, show_spinner=False)
-def desktop_available():
-    """Only the public demo checks release metadata. No session fields are sent."""
-    from urllib.request import urlopen
-    tag = "local-preview-v0.4.0"
-    try:
-        with urlopen(f"https://api.github.com/repos/MehdiMarzban-eng/document-review-agent/releases/tags/{tag}",
-                     timeout=3) as response:
-            release = json.load(response)
-        assets = {a["name"] for a in release["assets"] if a["size"] > 0}
-        packages = {"Document-Review-windows-x64.zip", "Document-Review-mac-arm64.tar.gz",
-                    "Document-Review-mac-x64.tar.gz"}
-        required = packages | {name + ".sha256" for name in packages} | {
-            "Document-Review-Setup.exe", "Document-Review-Setup.dmg"}
-        return release["tag_name"] == tag and required <= assets
-    except (OSError, ValueError, KeyError, TypeError):
-        return False
-
-
 if HOSTED:
     with st.container(border=True):
         st.subheader("Local edition")
-        st.write("For confidential files, use the local edition. Runs on your computer.")
-        st.caption("Offline passage search · No model required · No PDF file-size limit.")
-        release = "https://github.com/MehdiMarzban-eng/document-review-agent/releases/download/"
-        if not desktop_available():
-            st.markdown("[Check v0.4.0 download availability](https://github.com/MehdiMarzban-eng/document-review-agent/releases)")
-            st.caption("Earlier versions require several GB of AI downloads.")
-        else:
-            st.markdown(f"[Windows]({release}local-preview-v0.4.0/Document-Review-Setup.exe) · [Mac]({release}local-preview-v0.4.0/Document-Review-Setup.dmg)")
-            st.markdown("**App download** · Windows **~40 MB** · Mac **~45 MB**")
-            with st.expander("Setup details"):
-                st.write("Use Find passages for excerpts. Ask local AI generates answers and asks before downloading.")
-                st.markdown("| Optional AI | Windows | Mac |\n| --- | ---: | ---: |\n| Ollama | ~1.47 GB | ~167 MB |\n| Qwen2.5 7B | ~4.7 GB | ~4.7 GB |")
-                st.write("Windows x64 or Mac Intel and Apple silicon. For AI, allow 14 GB free disk space and preferably 16 GB RAM.")
-                st.caption("Unsigned preview. Test with fictional documents first; local processing is not a confidentiality guarantee.")
-                st.markdown("[Setup help and limitations](https://github.com/MehdiMarzban-eng/document-review-agent/blob/main/docs/local-edition.md)")
+        st.write("For confidential files, use the desktop app. Search offline without an AI model or PDF size limit.")
+        release = "https://github.com/MehdiMarzban-eng/document-review-agent/releases/download/local-preview-v0.4.0"
+        st.markdown(f"[Windows]({release}/Document-Review-Setup.exe) · **41 MB**  |  "
+                    f"[Mac]({release}/Document-Review-Setup.dmg) · **~45 MB**")
+        st.caption("Total app download including setup. Optional local AI adds ~6.2 GB on Windows or ~4.9 GB on Mac.")
+        with st.expander("Setup details"):
+            st.write("Windows x64, Intel Mac or Apple silicon. Run the installer and choose Install.")
+            st.write("Find passages shows excerpts and page references. Ask local AI generates answers and asks before downloading.")
+            st.markdown("| Optional AI | Windows | Mac |\n| --- | ---: | ---: |\n| Ollama | ~1.47 GB | ~167 MB |\n| Qwen2.5 7B | ~4.7 GB | ~4.7 GB |")
+            st.write("For AI, allow 14 GB of free space. 16 GB RAM recommended.")
+            st.caption("Unsigned preview. Local processing does not guarantee confidentiality.")
+            st.markdown("[Setup help and limitations](https://github.com/MehdiMarzban-eng/document-review-agent/blob/main/docs/local-edition.md)")
+
 
 def clear_workspace():
     discard_review()
