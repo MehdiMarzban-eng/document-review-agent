@@ -75,15 +75,14 @@ if HOSTED:
     with st.container(border=True):
         st.subheader("Local edition")
         st.write("For confidential files, use the local edition. Runs on your computer.")
-        st.caption("No PDF file-size limit.")
+        st.caption("Offline passage search · No model required · No PDF file-size limit.")
         release = "https://github.com/MehdiMarzban-eng/document-review-agent/releases/download/"
-        st.markdown(f"[Windows]({release}local-preview-v0.3.8/Document-Review-Setup.exe) · [Mac]({release}local-preview-v0.3.8/Document-Review-Setup.dmg)")
-        st.markdown("**Setup download:** Windows **~6.3 GB** · Mac **~5 GB**")
+        st.markdown(f"[Windows]({release}local-preview-v0.4.0/Document-Review-Setup.exe) · [Mac]({release}local-preview-v0.4.0/Document-Review-Setup.dmg)")
+        st.markdown("**App download** · Windows **~40 MB** · Mac **~45 MB**")
         with st.expander("Setup details"):
-            st.write("Native desktop app · Ollama + Qwen2.5 7B. No API key needed.")
-            st.markdown("| Download | Windows | Mac |\n| --- | ---: | ---: |\n| App | ~40 MB | ~45 MB |\n| Ollama | ~1.47 GB | ~167 MB |\n| Qwen2.5 7B | ~4.7 GB | ~4.7 GB |")
-            st.write("Windows x64; Mac Intel or Apple silicon, macOS 14+.")
-            st.write("14 GB free disk space required for setup. 16 GB RAM recommended.")
+            st.write("Use Find passages for excerpts. Ask local AI generates answers and asks before downloading.")
+            st.markdown("| Optional AI | Windows | Mac |\n| --- | ---: | ---: |\n| Ollama | ~1.47 GB | ~167 MB |\n| Qwen2.5 7B | ~4.7 GB | ~4.7 GB |")
+            st.write("Windows x64 or Mac Intel and Apple silicon. For AI, allow 14 GB free disk space and preferably 16 GB RAM.")
             st.caption("Unsigned preview. Test with fictional documents first; local processing is not a confidentiality guarantee.")
             st.markdown("[Setup help and limitations](https://github.com/MehdiMarzban-eng/document-review-agent/blob/main/docs/local-edition.md)")
 

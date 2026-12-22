@@ -1,7 +1,6 @@
 name: Publish checked desktop preview
 on:
-  push:
-    paths: ['.github/workflows/publish-desktop-preview.yml']
+  # Historical v0.2.x repair. Never run on a new preview tag.
   workflow_dispatch:
 permissions:
   actions: read
