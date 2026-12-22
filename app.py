@@ -41,13 +41,14 @@ div[class*="st-key-finding_card_"] {
 [data-testid="stFileUploaderDropzone"] {
     background:#f2f7ff; border:1px dashed #8daed7; border-radius:12px; padding:1.3rem 1rem;
 }
-[data-testid="stTextArea"] [data-baseweb="textarea"] {border:1px solid #cdd8e7; border-radius:12px;}
-[data-testid="stTextArea"] [data-baseweb="textarea"]:focus-within {border-color:#2861c9;}
+[data-testid="stTextArea"] textarea {background:#f8faff; box-shadow:inset 0 0 0 1px #cdd8e7; border-radius:10px;}
+[data-testid="stTextArea"] textarea:focus {box-shadow:inset 0 0 0 2px #2861c9;}
 .st-key-suggestions button {border-radius:30px; border:1px solid #cfddf0; background:#f6f9ff; color:#214e91; min-height:2rem;}
 .st-key-suggestions button:hover {border-color:#2861c9; background:#edf4ff;}
 .st-key-suggestions button p {font-size:.88rem;}
 .st-key-review_start button {min-height:2.8rem; border-radius:10px; font-weight:600;}
-[data-testid="stMain"] [data-testid="stCaptionContainer"] {color:#53647d;}
+[data-testid="stMain"] [data-testid="stCaptionContainer"] p,
+[data-testid="stMain"] [data-testid="stCaptionContainer"] {color:#475973 !important; opacity:1;}
 .st-key-desktop {padding:.75rem .2rem;}
 .st-key-results [data-testid="stText"] {font-family:inherit; line-height:1.6;}
 @media (max-width:640px) {
@@ -149,7 +150,7 @@ with workspace:
                 st.text(path.read_text(encoding="utf-8"))
     else:
         if HOSTED:
-            st.caption("Public files only. Files upload to this server immediately. For confidential files, use the desktop app below.")
+            st.markdown("**Public files only.** Files upload immediately to this server. Use the desktop app for confidential files.")
         elif not LOCAL_ONLY:
             st.caption("Selecting a file uploads it to this server immediately. Use public or fictional documents only.")
         uploads = st.file_uploader("Add up to 8 files", type=["pdf", "txt", "md"], accept_multiple_files=True,
