@@ -28,7 +28,9 @@ class AppTests(unittest.TestCase):
             rendered = " ".join(str(item.value) for group in (app.markdown, app.caption, app.text, app.error) for item in group)
             self.assertNotIn("synthetic-test-secret", rendered)
 
-    def test_cloud_review_and_clear_preserves_allowance(self):
+    @patch("urllib.request.urlopen", side_effect=OSError("offline"))
+    def test_cloud_review_and_clear_preserves_allowance(self, release):
+
         with patch.dict("os.environ", {"DOCUMENT_REVIEW_HOSTED": "1"}), patch("providers.Gemini", return_value=Walkthrough()):
             app = self.app(hosted=True)
             self.assertFalse(app.selectbox)

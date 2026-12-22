@@ -13,7 +13,7 @@ jobs:
         include:
           - os: windows-latest
             platform: windows-x64
-          - os: macos-14
+          - os: macos-15
             platform: mac-arm64
           - os: macos-15-intel
             platform: mac-x64
@@ -63,4 +63,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$RELEASE_TAG" packages/* --prerelease --title "Local desktop edition preview" --notes "Small Windows EXE and Mac DMG launchers download the full desktop dependencies. Native Tk desktop controls; no embedded browser or Streamlit. Setup opens document review automatically. Guided first-time setup downloads Ollama and qwen2.5:7b. These are unsigned previews; packaging checks are not end-to-end model or confidentiality validation. See docs/local-edition.md."
+          gh release create "$RELEASE_TAG" packages/* --prerelease --title "Local desktop edition preview" --notes "Small Windows EXE and Mac DMG launchers download the full desktop dependencies. Native Tk desktop controls; no embedded browser or Streamlit. Setup opens document review automatically. Offline passage search works without a model. Local AI is optional and asks before downloading Ollama and Qwen2.5 7B. These are unsigned previews; packaging checks are not end-to-end model or confidentiality validation. See docs/local-edition.md."

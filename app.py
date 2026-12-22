@@ -71,21 +71,43 @@ st.title("Document Review Agent")
 st.write("Ask a question about your documents. Get findings with citations you can open and check.")
 st.caption("Compare reports, check a claim, or find missing evidence.")
 
+@st.cache_data(ttl=300, show_spinner=False)
+def desktop_available():
+    """Only the public demo checks release metadata. No session fields are sent."""
+    from urllib.request import urlopen
+    tag = "local-preview-v0.4.0"
+    try:
+        with urlopen(f"https://api.github.com/repos/MehdiMarzban-eng/document-review-agent/releases/tags/{tag}",
+                     timeout=3) as response:
+            release = json.load(response)
+        assets = {a["name"] for a in release["assets"] if a["size"] > 0}
+        packages = {"Document-Review-windows-x64.zip", "Document-Review-mac-arm64.tar.gz",
+                    "Document-Review-mac-x64.tar.gz"}
+        required = packages | {name + ".sha256" for name in packages} | {
+            "Document-Review-Setup.exe", "Document-Review-Setup.dmg"}
+        return release["tag_name"] == tag and required <= assets
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 if HOSTED:
     with st.container(border=True):
         st.subheader("Local edition")
         st.write("For confidential files, use the local edition. Runs on your computer.")
-        st.caption("No PDF file-size limit.")
+        st.caption("Offline passage search · No model required · No PDF file-size limit.")
         release = "https://github.com/MehdiMarzban-eng/document-review-agent/releases/download/"
-        st.markdown(f"[Windows]({release}local-preview-v0.3.8/Document-Review-Setup.exe) · [Mac]({release}local-preview-v0.3.8/Document-Review-Setup.dmg)")
-        st.markdown("**Setup download:** Windows **~6.3 GB** · Mac **~5 GB**")
-        with st.expander("Setup details"):
-            st.write("Native desktop app · Ollama + Qwen2.5 7B. No API key needed.")
-            st.markdown("| Download | Windows | Mac |\n| --- | ---: | ---: |\n| App | ~40 MB | ~45 MB |\n| Ollama | ~1.47 GB | ~167 MB |\n| Qwen2.5 7B | ~4.7 GB | ~4.7 GB |")
-            st.write("Windows x64; Mac Intel or Apple silicon, macOS 14+.")
-            st.write("14 GB free disk space required for setup. 16 GB RAM recommended.")
-            st.caption("Unsigned preview. Test with fictional documents first; local processing is not a confidentiality guarantee.")
-            st.markdown("[Setup help and limitations](https://github.com/MehdiMarzban-eng/document-review-agent/blob/main/docs/local-edition.md)")
+        if not desktop_available():
+            st.markdown("[Check v0.4.0 download availability](https://github.com/MehdiMarzban-eng/document-review-agent/releases)")
+            st.caption("Earlier versions require several GB of AI downloads.")
+        else:
+            st.markdown(f"[Windows]({release}local-preview-v0.4.0/Document-Review-Setup.exe) · [Mac]({release}local-preview-v0.4.0/Document-Review-Setup.dmg)")
+            st.markdown("**App download** · Windows **~40 MB** · Mac **~45 MB**")
+            with st.expander("Setup details"):
+                st.write("Use Find passages for excerpts. Ask local AI generates answers and asks before downloading.")
+                st.markdown("| Optional AI | Windows | Mac |\n| --- | ---: | ---: |\n| Ollama | ~1.47 GB | ~167 MB |\n| Qwen2.5 7B | ~4.7 GB | ~4.7 GB |")
+                st.write("Windows x64 or Mac Intel and Apple silicon. For AI, allow 14 GB free disk space and preferably 16 GB RAM.")
+                st.caption("Unsigned preview. Test with fictional documents first; local processing is not a confidentiality guarantee.")
+                st.markdown("[Setup help and limitations](https://github.com/MehdiMarzban-eng/document-review-agent/blob/main/docs/local-edition.md)")
 
 def clear_workspace():
     discard_review()
@@ -238,7 +260,7 @@ with findings_column:
             for number, claim in enumerate(answer["claims"], start=1):
                 with st.container(key=f"finding_card_{number}"):
                     st.caption(f"FINDING {number:02d}")
-                    st.write(claim["text"])
+                    st.text(claim["text"])
                     for index, citation in enumerate(claim["evidence"]):
                         identity = citation["passage_id"]
                         citations[identity] = citation
@@ -248,7 +270,7 @@ with findings_column:
             if answer["unanswered_parts"]:
                 st.markdown("### Not fully answered")
                 for missing in answer["unanswered_parts"]:
-                    st.write(missing)
+                    st.text(missing)
             coverage = result.get("document_coverage")
             if coverage:
                 st.caption(f"Passages available: {coverage['in_context']}/{coverage['total']} selected documents. "
@@ -256,7 +278,7 @@ with findings_column:
                 if coverage["not_cited"]:
                     with st.expander("No citations in this answer"):
                         for name in coverage["not_cited"]:
-                            st.write(name)
+                            st.text(name)
             if result.get("coverage_check") == "unavailable":
                 st.caption("Final answer check was unavailable. Check the cited passages.")
         else:
@@ -277,7 +299,7 @@ with evidence_column:
             if selected not in citations:
                 selected = next(iter(citations))
             citation = citations[selected]
-            st.write(citation["source_name"])
+            st.text(citation["source_name"])
             st.caption(f"PDF / logical page {citation['pdf_page']} · document label {citation['page_label']}")
             st.divider()
             st.text(citation["passage_text"])
@@ -291,6 +313,10 @@ if result:
     st.divider()
     with st.expander("Review activity", expanded=False):
         st.caption(f"Stopped: {result['stop_reason']} · {result.get('decision_steps', len(result['trace']))} decision steps")
+        if result.get("workflow"):
+            st.write("LangGraph workflow")
+            st.text(" → ".join(result["workflow"]))
+            st.caption("Retrieval finds passages. The model can request another search or page. Validation checks citation IDs against the retrieved text.")
         st.json(result["trace"])
     st.caption("Check each cited passage before relying on a finding. The download contains source excerpts.")
     st.download_button("Download review and source excerpts", json.dumps(result, ensure_ascii=False, indent=2),

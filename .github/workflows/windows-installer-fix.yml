@@ -1,7 +1,6 @@
 name: Windows installer fix
 on:
-  push:
-    paths: ['.github/workflows/windows-installer-fix.yml']
+  # Historical v0.2.x repair. Never run on a new preview tag.
   workflow_dispatch:
 permissions:
   contents: write

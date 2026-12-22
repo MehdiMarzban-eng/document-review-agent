@@ -1,6 +1,6 @@
 """Local model setup for the native desktop. Uses private bundled Python.
 
-No documents are accepted here. Downloads follow the user's installer consent.
+No documents are accepted here. Engine and model downloads require separate consent.
 """
 import hashlib
 import json
@@ -19,7 +19,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 MODEL = "qwen2.5:7b"
-STATE = {"status": "welcome", "message": "Ready", "progress": 0, "installed": False}
+STATE = {"status": "idle", "message": "Ready", "progress": 0}
 CHILDREN = []
 LOCK = threading.Lock()
 CANCELLED = threading.Event()
@@ -157,7 +157,8 @@ def stop_children():
                 process.kill()
 
 
-def setup():
+def setup(*, allow_download=False):
+    """Start a previously installed engine or request an explicit download decision."""
     try:
         update("working", "Checking your computer…", 0)
         DATA.mkdir(parents=True, exist_ok=True)
@@ -170,6 +171,9 @@ def setup():
         except (ValueError, OSError, KeyError):
             has_engine = False
         if not has_engine:
+            if not allow_download:
+                update("needs_download", "Local AI needs Ollama and Qwen2.5 7B.")
+                return
             if shutil.disk_usage(DATA).free < 14 * 1024**3:
                 raise ValueError("Setup needs at least 14 GB of free disk space for downloads, extraction and the model.")
             archive = DATA / config["name"]
@@ -180,13 +184,15 @@ def setup():
             engine_ready.write_text(json.dumps({"digest": config["digest"]}))
         env = private_environment(DATA)
         start_engine(env)
-        if not ready.exists():
+        installed = read_json("http://127.0.0.1:11435/api/tags")
+        if MODEL not in {item["name"] for item in installed.get("models", [])}:
+            if not allow_download:
+                stop_children()
+                update("needs_download", "The local Qwen2.5 7B model is missing.")
+                return
             pull_model()
+        if not ready.exists() or not has_engine:
             ready.write_text(json.dumps({"model": MODEL, "engine_digest": config["digest"]}))
-        else:
-            installed = read_json("http://127.0.0.1:11435/api/tags")
-            if MODEL not in {item["name"] for item in installed.get("models", [])}:
-                pull_model()
         update("ready", "Ready", 100)
     except Exception as error:
         stop_children()
@@ -212,8 +218,12 @@ def main():
             return
         except OSError:
             pass  # Open the original installed version if an update cannot start.
-    if (DATA / "setup-complete.json").exists():
-        STATE.update(installed=True)
+    # The desktop process itself also runs LangGraph and local HTTP requests.
+    # Sanitize the environment before importing the review stack.
+    clean = private_environment(DATA)
+    for key in set(os.environ) - set(clean):
+        del os.environ[key]
+    os.environ.update(clean)
     try:
         from desktop import run_window
         # Running this file creates __main__; importing launcher again would create

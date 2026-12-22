@@ -1,47 +1,55 @@
 # Document Review Agent
 
-**Live preview:** [document-review-agent.streamlit.app](https://document-review-agent.streamlit.app/)
+Find the evidence behind a claim across PDFs, text files and Markdown. Inspect each citation alongside the original passage and see which documents contributed to the review.
 
-**Source:** [MehdiMarzban-eng/document-review-agent](https://github.com/MehdiMarzban-eng/document-review-agent)
+[Try Gemini with public documents](https://document-review-agent.streamlit.app/) · [Download the native desktop app](docs/local-edition.md) · [Review workflow](agent.py)
 
-**Current local edition:** Windows and Mac native desktop app, v0.3.8. [Download and setup details](docs/local-edition.md). The small installer prepares the app, Ollama and Qwen2.5 7B, then opens document review automatically. Use **Check for updates** in the app to install updates when you want; it does not check automatically. Existing Ollama/model files are preserved. The local edition has no fixed document-count, PDF-size, page-count or passage-count cap; available memory, processing time and model context still limit large reviews. No browser, Qt, Streamlit or UI web server. No separate Python installation or API key. Preview builds are unsigned; see setup details for privacy and verification limits.
+| Task | What runs | What you get |
+| --- | --- | --- |
+| Find passages on your computer | Python and BM25, zero model calls | Source excerpts with page references |
+| Ask local AI | Optional Ollama and Qwen2.5 7B | Generated findings and citations |
+| Ask Gemini in the web demo | Hosted Streamlit and Gemini with explicit consent | Generated findings and citations |
 
-A document analyst that can choose searches and page reads before returning cited findings. For explicit “each paper” requests, it searches across the selected files and reports which files were actually cited.
-This is a separate evolution of [Document Evidence Assistant](https://document-evidence-assistant.streamlit.app/), reusing a snapshot of its PDF extraction, BM25 retrieval, and citation validation. The original project remains unchanged.
+Desktop v0.4.0 opens directly into offline search. The Windows download is about 40 MB and Mac about 45 MB. **Ask local AI** reuses the app’s previous installation or asks before downloading several GB. **Check for updates** is manual. See [setup and data handling](docs/local-edition.md) for limitations.
 
-## Example
+## Try a review
 
-Compare two evaluation reports: which model has lower error, which has lower latency, and do either establish robustness or deployment? The bundled fictional reports illustrate those distinctions. Real model mode chooses tool actions based on retrieved evidence. The web app defaults to Gemini and has an optional example using these reports. The scripted no-model walkthrough is available only through the CLI; it is not an AI quality demonstration.
+Choose **Try the example reports** in the web demo. Ask which model you would choose if prediction error mattered most, what the latency tradeoff is, and whether either is ready for deployment. Open each citation, then expand **Review activity** to see the route through LangGraph.
 
-## Architecture
+The fictional [first report](samples/report-a.md) and [second report](samples/report-b.md) let you check the result yourself. Model B has lower error (1.8 vs 2.4 metres) and takes longer (20 vs 12 milliseconds). Neither report establishes production readiness.
 
-```text
-PDF / TXT / MD -> document-qualified passages -> BM25 indexes
-Question + source excerpts -> intent + information needs + alternative queries
-                              | scoped, fused BM25 retrieval
-                              v
-                         LangGraph decision node
-                                | search or open_page
-                                v
-                           bounded tool execution
-                                | observations + evidence
-                                +-> next decision
-                                | finish
-                                v
-                       coverage/support revision -> citation validation -> findings + trace
+From a source checkout with the dependencies installed, try the same files with no network or API key.
+
+```sh
+python review_documents.py samples/report-a.md samples/report-b.md --question "inference latency"
 ```
 
-The model returns a structured action envelope. Python validates the action and executes only allowlisted read-only tools; the model never executes code. These are application-level tool calls, not provider-native function-calling messages. The graph uses conditional edges to loop or stop. A fixed request ceiling includes the final-answer call, and the agent receives its remaining budget.
+[Reproduce the deployment review and check the expected evidence](docs/review-example.md)
 
-In model mode, question planning separates factual information needs from requests about wording or style. The selected model reformulates searches using terminology from real document excerpts. Multiple queries are fused per document; this is model-assisted lexical retrieval, not embedding search. The agent can refine searches or read pages, then revise its draft against the original question and evidence. Planning and revision count toward the same request ceiling (normally six); budgets below three use the basic tool loop. The scripted walkthrough keeps its fixed steps.
+## How the graph works
 
-The native app can review all documents or one selected file. Ambiguous references can produce a clarification instead of silently choosing a paper. Extracted text is cached in memory for repeated questions on unchanged files and discarded when documents are cleared or replaced. Neither planning nor the final model check guarantees factual correctness or complete retrieval.
+```mermaid
+flowchart LR
+  A[AI question] --> P[Plan queries] --> R[Retrieve]
+  B[Offline search] --> R
+  R -->|excerpts| V[Validate citations]
+  R -->|AI| D[Decide]
+  D -->|search or open page| T[Read source]
+  T -->|budget left| D
+  T -->|limit reached| E[Stop without an answer]
+  D -->|finish| C[Check draft]
+  C --> V
+  V --> F[Return result or citation error]
+```
 
-## Native local edition (Windows and Mac)
+[agent.py](agent.py) builds a LangGraph StateGraph for each review. State carries the question, plan, retrieved passages, observations, draft, request count and trace. The exported workflow lists the nodes that actually ran. The model can request only a search, page read or finish. Python validates and executes those actions. A failed page read becomes an observation the model can correct on the next turn.
 
-For confidential documents, download the [native local edition](https://document-review-agent.streamlit.app/#local-edition). It opens as a desktop app; it does not open a browser page or require a localhost web server. Setup installs Ollama and Qwen2.5 7B, then opens document review. The app supports any number and size of local PDFs, subject to your computer's memory and processing time. Updates are manual.
+- **Scope** comes from the checked documents. [Corpus](corpus.py) ranks each file separately and shares the model context across files. A plan with an unknown document ID falls back to searching the question.
+- **Offline retrieval** uses [keyword matching and overview heuristics](excerpts.py). Try “What is the main takeaway?” for a representative excerpt from each file. A keyword match needs at least two thirds of the retained terms in one passage. These are excerpts from extracted text. They can miss paraphrases and do not synthesize a conclusion.
+- **AI review** normally has six requests including planning and checking. If the same model cannot check a valid draft, the result says the check was unavailable. Invalid final citations block the answer. A valid reference establishes where text came from. You still need to check whether it supports the claim.
+- **Failure cases** are exercised in [agent tests](tests/test_agent.py), including bad citations, missing matches, invalid pages, scope changes and exhausted budgets. The [desktop smoke test](local/desktop_smoke.py) runs the search path with network connections blocked and checks that cancelling AI setup preserves results.
 
-See [setup and privacy details](docs/local-edition.md).
+This project builds on [Document Evidence Assistant](https://document-evidence-assistant.streamlit.app/). Development included AI assistance. The earlier experimental paper-note branch remains separate from the desktop release.
 
 ## Developer: run the web demo from source
 
@@ -66,7 +74,7 @@ No model request is sent automatically. Optional Ollama access for this source-r
 For the scripted no-key, no-model example, use the CLI:
 
 ```powershell
-.\.venv\Scripts\python.exe review_documents.py
+.\.venv\Scripts\python.exe review_documents.py --provider walkthrough
 ```
 
 For model-driven review in this developer web demo, choose one of:

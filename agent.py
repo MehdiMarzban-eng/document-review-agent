@@ -3,6 +3,9 @@ import time
 import copy
 from typing import TypedDict
 from langgraph.graph import StateGraph, START, END
+from langsmith import tracing_context
+
+from excerpts import select_excerpts
 
 from evidence_answers import SCHEMA as ANSWER_SCHEMA, validate_answer
 from question_understanding import (PLAN_SCHEMA, PLAN_INSTRUCTIONS, validate_plan,
@@ -84,13 +87,15 @@ class State(TypedDict, total=False):
     evidence: dict
     trace: list
     result: dict
-    stop: bool
+    plan: dict | None
+    draft: dict
+    coverage_check: str
 
 
 def validate_decision(value):
     if not isinstance(value, dict) or set(value) != set(DECISION_SCHEMA["required"]):
         raise ValueError("Invalid decision fields.")
-    if value["action"] not in {"search", "open_page", "finish"}:
+    if not isinstance(value["action"], str) or value["action"] not in {"search", "open_page", "finish"}:
         raise ValueError("Unknown action.")
     if any(not isinstance(value[k], str) for k in ("query", "document_id", "reason")):
         raise ValueError("Decision text must be strings.")
@@ -101,149 +106,102 @@ def validate_decision(value):
     return value
 
 
-def review(corpus, question, provider, max_steps=6):
-    if not isinstance(question, str) or not question.strip() or len(question) > 2000:
-        raise ValueError("Question must contain 1–2,000 characters.")
-    if type(max_steps) is not int or not 1 <= max_steps <= 10:
-        raise ValueError("Request budget must be between one and ten.")
-    started = time.monotonic()
-    enhanced = getattr(provider, "understands_questions", False) and max_steps >= 3
-    plan, initial_evidence, initial_trace, initial_steps = None, {}, [], 0
-    initial_observations = []
+def answer_schema(evidence):
+    schema = copy.deepcopy(ANSWER_SCHEMA)
+    if evidence:
+        items = schema["properties"]["claims"]["items"]["properties"]["evidence"]["items"]
+        items["properties"]["passage_id"]["enum"] = list(evidence)
+    return schema
 
-    def checked_answer(value, evidence):
-        # Status is redundant with content. Reconcile only that field, then apply
-        # the original strict shape/citation validator. Never fabricate a claim or gap.
-        if (isinstance(value, dict) and set(value) == {"status", "claims", "unanswered_parts"}
-            and value["status"] in {"answered", "partially_answered", "insufficient_evidence"}
+
+def checked_answer(value, evidence):
+    # Status is redundant with the content. Only reconcile that field.
+    if (isinstance(value, dict) and set(value) == {"status", "claims", "unanswered_parts"}
+            and value["status"] in ("answered", "partially_answered", "insufficient_evidence")
             and isinstance(value["claims"], list) and isinstance(value["unanswered_parts"], list)):
-            if value["claims"]:
-                value = {**value, "status": "partially_answered" if value["unanswered_parts"] else "answered"}
-            elif value["unanswered_parts"]:
-                value = {**value, "status": "insufficient_evidence"}
-        return validate_answer(value, evidence)
-    if enhanced:
-        initial_steps = 1
+        if value["claims"]:
+            value = {**value, "status": "partially_answered" if value["unanswered_parts"] else "answered"}
+        elif value["unanswered_parts"]:
+            value = {**value, "status": "insufficient_evidence"}
+    return validate_answer(value, list(evidence.values()))
+
+
+def validate_checks(value, count):
+    if not isinstance(value, dict) or set(value) != {"checks", "answer"}:
+        raise ValueError("Invalid coverage check fields.")
+    checks = value["checks"]
+    if not isinstance(checks, list) or len(checks) != count:
+        raise ValueError("Coverage check did not inspect every draft claim.")
+    for number, check in enumerate(checks, 1):
+        if (not isinstance(check, dict) or set(check) != {"claim_number", "support", "issue"}
+                or type(check["claim_number"]) is not int or check["claim_number"] != number
+                or check["support"] not in ("supported", "overstated", "unsupported")
+                or not isinstance(check["issue"], str) or len(check["issue"]) > 300):
+            raise ValueError("Invalid claim support check.")
+    return checks
+
+
+def failed(state, error, steps):
+    message = str(error).replace("Gemini", "The model")
+    return {"steps": steps, "trace": state["trace"] + [{"step": steps, "action": "error", "message": message}],
+            "result": {"stop_reason": "error", "error": message, "answer": None}}
+
+
+def build_graph(corpus, provider, max_steps):
+    """One graph per review. The corpus indexes and provider credentials stay outside state."""
+    enhanced = getattr(provider, "understands_questions", False) and max_steps >= 3
+    documents = corpus.manifest()
+
+    def plan(state):
         try:
-            plan = validate_plan(provider.decide(PLAN_INSTRUCTIONS, {
-                "question": question, "documents": corpus.manifest(),
-                "excerpts": model_evidence(bounded_evidence(corpus.overview(), max_chars=8000))}, PLAN_SCHEMA),
-                corpus.documents)
-            # The UI selection, never a model decision or phrase matcher, defines scope.
-            plan["document_ids"] = list(corpus.documents)
-            plan["clarification"] = ""
-            initial_trace.append({"step": 1, "action": "plan", **plan})
-            passages = corpus.search_many(plan["queries"], plan["document_ids"])
-            overview = [p for p in corpus.overview() if p["document_id"] in plan["document_ids"]]
-            initial_evidence = {p["id"]: p for p in bounded_evidence(passages + overview)}
-            initial_trace[-1]["passage_ids"] = list(initial_evidence)
-            initial_observations = [{"action": "planned_searches", "queries": plan["queries"],
-                                     "document_ids": plan["document_ids"], "passage_ids": list(initial_evidence)}]
+            value = validate_plan(provider.decide(PLAN_INSTRUCTIONS, {
+                "question": state["question"], "documents": documents,
+                "excerpts": model_evidence(bounded_evidence(corpus.overview(), max_chars=8000))},
+                PLAN_SCHEMA), corpus.documents)
+            # A plan can suggest terms, but only the user selects files.
+            value = {**value, "document_ids": list(corpus.documents), "clarification": ""}
+            event = {"action": "plan", **value}
         except ValueError as error:
-            # Planning is an aid, not a prerequisite: continue with normal bounded tools.
-            initial_trace.append({"step": 1, "action": "plan_error", "message": str(error)})
-            passages = corpus.search_many([question[:1000]])
-            initial_evidence = {p["id"]: p for p in bounded_evidence(passages + corpus.overview())}
-            initial_observations = [{"action": "selected_document_search", "queries": [question[:1000]],
-                                     "document_ids": list(corpus.documents),
-                                     "passage_ids": list(initial_evidence)}]
+            value = None
+            event = {"action": "plan_error", "message": str(error)}
+        return {"steps": 1, "plan": value, "trace": [{"step": 1, **event}]}
+
+    def retrieve(state):
+        if provider is None:
+            passages, event = select_excerpts(corpus, state["question"])
+            evidence = {p["id"]: p for p in passages}
+            draft = {"status": "answered" if evidence else "insufficient_evidence",
+                     "claims": [{"text": p["excerpt"], "evidence": [{"passage_id": p["id"]}]}
+                                for p in passages],
+                     "unanswered_parts": [] if evidence else [state["question"]]}
+            return {"draft": draft, "evidence": evidence, "trace": [event]}
+        queries = state["plan"]["queries"] if state["plan"] else [state["question"][:1000]]
+        passages = corpus.search_many(queries)
+        evidence = {p["id"]: p for p in bounded_evidence(passages + corpus.overview())}
+        observation = {"action": "planned_searches" if state["plan"] else "selected_document_search",
+                       "queries": queries, "document_ids": list(corpus.documents), "passage_ids": list(evidence)}
+        return {"evidence": evidence, "observations": [observation], "trace": state["trace"] + [observation]}
 
     def decide(state):
         steps = state["steps"] + 1
-        trace = list(state["trace"])
+        schema = copy.deepcopy(DECISION_SCHEMA)
+        schema["properties"]["answer"] = answer_schema(state["evidence"])
+        if enhanced and steps >= max_steps - 1:
+            schema["properties"]["action"]["enum"] = ["finish"]
         try:
-            schema = copy.deepcopy(DECISION_SCHEMA)
-            citation_ids = list(state["evidence"])
-            answer_schema = copy.deepcopy(ANSWER_SCHEMA)
-            if citation_ids:
-                answer_schema["properties"]["claims"]["items"]["properties"]["evidence"]["items"]["properties"]["passage_id"]["enum"] = citation_ids
-            schema["properties"]["answer"] = answer_schema
-            if enhanced and steps >= max_steps - 1:
-                schema["properties"]["action"]["enum"] = ["finish"]
             decision = validate_decision(provider.decide(INSTRUCTIONS, {
-                "question": state["question"], "documents": corpus.manifest(),
+                "question": state["question"], "documents": documents,
                 "observations": state["observations"], "evidence": model_evidence(state["evidence"].values()),
-                "question_plan": plan,
-                "requests_remaining": max_steps - steps - (1 if enhanced and steps < max_steps else 0)},
-                schema))
-            trace.append({"step": steps, "action": decision["action"], "reason": decision["reason"],
-                          "query": decision["query"], "document_id": decision["document_id"],
-                          "page": decision["page"]})
-            if decision["action"] == "finish":
-                answer, draft_error = None, None
-                try:
-                    answer = checked_answer(decision["answer"], list(state["evidence"].values()))
-                except ValueError as error:
-                    draft_error = str(error)
-                draft_claims = decision["answer"].get("claims", []) if isinstance(decision["answer"], dict) else []
-                claim_count = len(draft_claims) if isinstance(draft_claims, list) else 0
-                coverage_check = "not_run"
-                if enhanced and steps < max_steps:
-                    steps += 1
-                    try:
-                        checked = provider.decide(CHECK_INSTRUCTIONS, {
-                                "question": question, "question_plan": plan,
-                                "documents": corpus.manifest(), "draft": decision["answer"],
-                                "draft_validation_error": draft_error,
-                                "evidence": model_evidence(state["evidence"].values()), "requests_remaining": 0},
-                            check_schema(answer_schema, claim_count))
-                        if not isinstance(checked, dict) or set(checked) != {"checks", "answer"}:
-                            raise ValueError("Invalid coverage check fields.")
-                        checks = checked["checks"]
-                        if not isinstance(checks, list) or len(checks) != claim_count:
-                            raise ValueError("Coverage check did not inspect every draft claim.")
-                        for number, check in enumerate(checks, 1):
-                            if (not isinstance(check, dict) or set(check) != {"claim_number", "support", "issue"}
-                                or type(check["claim_number"]) is not int or check["claim_number"] != number
-                                or check["support"] not in {"supported", "overstated", "unsupported"}
-                                or not isinstance(check["issue"], str) or len(check["issue"]) > 300):
-                                raise ValueError("Invalid claim support check.")
-                        answer = checked_answer(checked["answer"], list(state["evidence"].values()))
-                        coverage_check = "completed"
-                        trace.append({"step": steps, "action": "coverage_check", "checks": checks})
-                    except ValueError as error:
-                        coverage_check = "unavailable"
-                        trace.append({"step": steps, "action": "coverage_error", "message": str(error)})
-                if answer is None:
-                    raise ValueError((draft_error or "The model did not produce a valid answer.").replace("Gemini", "The model"))
-                answer["unanswered_parts"], gap_fallback = ground_unanswered_parts(
-                    answer["unanswered_parts"], question)
-                if gap_fallback:
-                    trace.append({"step": steps, "action": "unanswered_scope_fallback",
-                                  "message": "Model gaps were not original question clauses; showing the original unresolved request."})
-                # Add locally resolved document identity, never trust model metadata.
-                for claim in answer["claims"]:
-                    for citation in claim["evidence"]:
-                        original = state["evidence"][citation["passage_id"]]
-                        citation.update(document_id=original["document_id"], source_name=original["source_name"])
-                cited_ids = {citation["document_id"] for claim in answer["claims"]
-                             for citation in claim["evidence"]}
-                coverage_gaps = [doc["name"] for doc in corpus.manifest()
-                                 if doc["document_id"] not in cited_ids]
-                context_ids = {p["document_id"] for p in state["evidence"].values()}
-                if (coverage_gaps and requests_per_document_findings(question) and answer["claims"]
-                        and answer["status"] != "conflicting_evidence"):
-                    answer["status"] = "partially_answered"
-                return {"steps": steps, "trace": trace, "stop": True,
-                        "result": {"stop_reason": "finished", "answer": answer,
-                                   "coverage_check": coverage_check,
-                                   "document_coverage": {
-                                       "requires_per_document": requests_per_document_findings(question),
-                                       "total": len(corpus.manifest()),
-                                       "in_context": len(context_ids),
-                                       "cited": len(cited_ids),
-                                       "not_cited": coverage_gaps}}}
-            return {"steps": steps, "decision": decision, "trace": trace}
+                "question_plan": state.get("plan"),
+                "requests_remaining": max(0, max_steps - steps - int(enhanced))}, schema))
         except ValueError as error:
-            trace.append({"step": steps, "action": "error", "message": str(error)})
-            return {"steps": steps, "trace": trace, "stop": True,
-                    "result": {"stop_reason": "error", "error": str(error), "answer": None}}
+            return failed(state, error, steps)
+        event = {k: v for k, v in decision.items() if k != "answer"}
+        return {"steps": steps, "decision": decision, "draft": decision["answer"],
+                "trace": state["trace"] + [{"step": steps, **event}]}
 
     def tool(state):
         decision = state["decision"]
-        observations = list(state["observations"])
-        evidence = dict(state["evidence"])
-        trace = list(state["trace"])
         try:
             if decision["action"] == "search":
                 passages = corpus.search(decision["query"], decision["document_id"])
@@ -251,30 +209,111 @@ def review(corpus, question, provider, max_steps=6):
                     passages = corpus.with_neighbors(passages)
             else:
                 passages = corpus.open_page(decision["document_id"], decision["page"])
-            # New evidence takes priority, but reserve space across documents.
-            evidence = {p["id"]: p for p in bounded_evidence(passages + list(evidence.values()))}
-            observations.append({"action": decision["action"], "query": decision["query"],
-                                 "document_id": decision["document_id"], "page": decision["page"],
-                                 "passage_ids": [p["id"] for p in passages]})
-            trace[-1] = {**trace[-1], "passage_ids": [p["id"] for p in passages]}
+            evidence = bounded_evidence(passages + list(state["evidence"].values()))
+            outcome = {"passage_ids": [p["id"] for p in passages]}
+            observation = {k: decision[k] for k in ("action", "query", "document_id", "page")}
+            update = {"evidence": {p["id"]: p for p in evidence}}
         except ValueError as error:
-            observations.append({"tool_error": str(error)})
-            trace[-1] = {**trace[-1], "tool_error": str(error)}
+            outcome = {"tool_error": str(error)}
+            observation, update = {}, {}
         if state["steps"] >= max_steps:
-            return {"evidence": evidence, "observations": observations, "trace": trace, "stop": True,
-                    "result": {"stop_reason": "request_limit", "answer": None}}
-        return {"evidence": evidence, "observations": observations, "trace": trace}
+            update["result"] = {"stop_reason": "request_limit", "answer": None}
+        return {**update, "observations": state["observations"] + [{**observation, **outcome}],
+                "trace": state["trace"][:-1] + [{**state["trace"][-1], **outcome}]}
+
+    def check(state):
+        steps, draft, evidence = state["steps"] + 1, state["draft"], state["evidence"]
+        error = None
+        try:
+            checked_answer(draft, evidence)
+        except ValueError as exc:
+            error = str(exc)
+        claims = draft.get("claims") if isinstance(draft, dict) else None
+        count = len(claims) if isinstance(claims, list) else 0
+        try:
+            checked = provider.decide(CHECK_INSTRUCTIONS, {
+                "question": state["question"], "question_plan": state["plan"],
+                "documents": documents, "draft": draft, "draft_validation_error": error,
+                "evidence": model_evidence(evidence.values()), "requests_remaining": 0},
+                check_schema(answer_schema(evidence), count))
+            checks = validate_checks(checked, count)
+            checked_answer(checked["answer"], evidence)
+            draft = checked["answer"]
+            status, event = "completed", {"action": "coverage_check", "checks": checks}
+        except ValueError as exc:
+            status, event = "unavailable", {"action": "coverage_error", "message": str(exc)}
+        return {"steps": steps, "draft": draft, "coverage_check": status,
+                "trace": state["trace"] + [{"step": steps, **event}]}
+
+    def validate(state):
+        evidence, question = state["evidence"], state["question"]
+        try:
+            answer = checked_answer(state["draft"], evidence)
+        except ValueError as error:
+            return failed(state, error, state["steps"])
+        trace = list(state["trace"])
+        answer["unanswered_parts"], fallback = ground_unanswered_parts(answer["unanswered_parts"], question)
+        if fallback:
+            trace.append({"step": state["steps"], "action": "unanswered_scope_fallback",
+                          "message": "Showing the original unresolved request."})
+        cited = set()
+        for claim in answer["claims"]:
+            for citation in claim["evidence"]:
+                original = evidence[citation["passage_id"]]
+                citation.update(document_id=original["document_id"], source_name=original["source_name"])
+                cited.add(original["document_id"])
+        missing = [doc["name"] for doc in documents if doc["document_id"] not in cited]
+        per_document = requests_per_document_findings(question)
+        if provider is None:
+            # A hit identifies text to inspect. It never establishes the answer.
+            answer["status"] = "excerpts" if cited else "no_matches"
+            answer["unanswered_parts"] = []
+        elif (missing and per_document and answer["claims"] and answer["status"] != "conflicting_evidence"):
+            answer["status"] = "partially_answered"
+        return {"trace": trace, "result": {"stop_reason": "finished", "answer": answer,
+                "answer_kind": "source_excerpts" if provider is None else "review",
+                "coverage_check": state.get("coverage_check", "not_run"),
+                "document_coverage": {"requires_per_document": per_document, "total": len(documents),
+                    "in_context": len({p["document_id"] for p in evidence.values()}),
+                    "cited": len(cited), "not_cited": missing}}}
+
+    def route_decision(state):
+        if state.get("result"):
+            return END
+        if state["decision"]["action"] != "finish":
+            return "tool"
+        return "check" if enhanced and state["steps"] < max_steps else "validate"
 
     graph = StateGraph(State)
-    graph.add_node("decide", decide)
-    graph.add_node("tool", tool)
-    graph.add_edge(START, "decide")
-    graph.add_conditional_edges("decide", lambda s: END if s.get("stop") else "tool")
-    graph.add_conditional_edges("tool", lambda s: END if s.get("stop") else "decide")
-    state = graph.compile().invoke({"question": question, "steps": initial_steps, "observations": initial_observations,
-                                    "evidence": initial_evidence, "trace": initial_trace, "stop": False},
-                                   {"recursion_limit": 2 * max_steps + 5})
+    for node in (plan, retrieve, decide, tool, check, validate):
+        graph.add_node(node.__name__, node)
+    graph.add_conditional_edges(START, lambda _: "retrieve" if provider is None else
+                                ("plan" if enhanced else "decide"), ["plan", "retrieve", "decide"])
+    graph.add_edge("plan", "retrieve")
+    graph.add_conditional_edges("retrieve", lambda _: "validate" if provider is None else "decide",
+                                ["validate", "decide"])
+    graph.add_conditional_edges("decide", route_decision, ["check", "validate", "tool", END])
+    graph.add_conditional_edges("tool", lambda s: END if s.get("result") else "decide", [END, "decide"])
+    graph.add_edge("check", "validate")
+    graph.add_edge("validate", END)
+    return graph.compile()
+
+
+def review(corpus, question, provider=None, max_steps=6):
+    if not isinstance(question, str) or not question.strip() or len(question) > 2000:
+        raise ValueError("Question must contain 1–2,000 characters.")
+    if type(max_steps) is not int or not 1 <= max_steps <= 10:
+        raise ValueError("Request budget must be between one and ten.")
+    started = time.monotonic()
+    state = {"question": question, "steps": 0, "observations": [], "evidence": {}, "trace": []}
+    path = []
+    with tracing_context(enabled=False):
+        graph = build_graph(corpus, provider, max_steps)
+        for update in graph.stream(dict(state), {"recursion_limit": 2 * max_steps + 6}, stream_mode="updates"):
+            for name, fields in update.items():
+                path.append(name)
+                state.update(fields)
     return {**state["result"], "question": question, "documents": corpus.manifest(),
-            "trace": state["trace"], "decision_steps": state["steps"],
+            "workflow": path, "trace": state["trace"], "decision_steps": state["steps"],
             "model_requests": 0 if getattr(provider, "is_scripted", False) else state["steps"],
             "elapsed_seconds": round(time.monotonic() - started, 3)}
