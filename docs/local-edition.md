@@ -1,6 +1,8 @@
 # Local edition v0.4.0
 
-[Windows x64](https://github.com/MehdiMarzban-eng/document-review-agent/releases/download/local-preview-v0.4.0/Document-Review-Setup.exe) · [Mac Apple silicon or Intel](https://github.com/MehdiMarzban-eng/document-review-agent/releases/download/local-preview-v0.4.0/Document-Review-Setup.dmg)
+[Windows and Mac releases](https://github.com/MehdiMarzban-eng/document-review-agent/releases) · [v0.4.0 build status](https://github.com/MehdiMarzban-eng/document-review-agent/actions/runs/50944698177)
+
+Choose the v0.4.0 EXE for Windows or DMG for Mac once published. Older builds require multi-gigabyte AI downloads.
 
 Run the Windows installer or drag the Mac app to Applications and open it. Choose **Install**. The native app and Python runtime download once, about 40 MB on Windows or 45 MB on Mac. Review opens immediately. No model, GPU or API key is required for search.
 
