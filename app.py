@@ -28,29 +28,33 @@ LOCAL_ONLY = os.environ.get("DOCUMENT_REVIEW_LOCAL_ONLY") == "1"
 st.set_page_config(page_title="Document Review Agent", layout="wide", initial_sidebar_state="collapsed")
 st.markdown("""
 <style>
-.stApp {background:#f6f8fc; color:#17243b;}
-[data-testid="stMainBlockContainer"] {padding:2.4rem 2rem; max-width:1600px;}
-[data-testid="stHeader"] {background:#f6f8fc;}
-[data-testid="stMain"] p, [data-testid="stMain"] h1, [data-testid="stMain"] h2,
-[data-testid="stMain"] h3, [data-testid="stMain"] [data-testid="stText"] {color:#17243b;}
-[data-testid="stMain"] button {background:#ffffff; color:#17243b; border:1px solid #d6dfed;}
-[data-testid="stMain"] button[kind="primary"] {background:#2861c9; border-color:#2861c9; color:white;}
-[data-testid="stMain"] button[kind="primary"] p {color:white;}
+[data-testid="stMainBlockContainer"] {padding:4.4rem 1.25rem 3rem; max-width:830px;}
+[data-testid="stMainBlockContainer"]:has(.st-key-edit_inputs) {max-width:1160px;}
 [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"] {display:none;}
-h1 {font-size:2.1rem !important; letter-spacing:-.06rem;}
-h2 {font-size:1.3rem !important;}
-h3 {font-size:1.05rem !important;}
-.eyebrow {color:#4772b7; font-size:.73rem; font-weight:700; letter-spacing:.15rem;}
-.st-key-review_brief, .st-key-evidence_inspector, .st-key-findings_empty
-{background:white; border:1px solid #dde5f0; border-radius:14px; padding:1.4rem;}
-div[class*="st-key-finding_card_"]
-{background:white; border:1px solid #dde5f0; border-radius:12px; padding:1.1rem; margin-bottom:.6rem;}
-[data-testid="stTextArea"] textarea {background:#f8faff; color:#17243b;}
-[data-testid="stMain"] [data-testid="stCaptionContainer"] {color:#60718b;}
-@media (max-width:1100px) {
-[data-testid="stMainBlockContainer"] {padding:1.4rem 1rem;}
-[data-testid="stHorizontalBlock"] {flex-direction:column;}
-[data-testid="stColumn"] {width:100% !important; flex:1 1 100% !important;}
+[data-testid="stMain"] h1 {font-size:clamp(1.8rem,4vw,2.35rem); letter-spacing:-.06rem; padding:0;}
+[data-testid="stMain"] h3 {font-size:1.08rem; padding:.55rem 0 0;}
+.st-key-workspace:not(:has(.st-key-edit_inputs)), .st-key-evidence_inspector,
+div[class*="st-key-finding_card_"] {
+    background:white; border:1px solid #dce3ed; border-radius:18px; padding:1.25rem;
+    box-shadow:0 4px 18px rgba(29,52,83,.045);
+}
+[data-testid="stFileUploaderDropzone"] {
+    background:#f2f7ff; border:1px dashed #8daed7; border-radius:12px; padding:1.3rem 1rem;
+}
+[data-testid="stTextArea"] [data-baseweb="textarea"] {border:1px solid #cdd8e7; border-radius:12px;}
+[data-testid="stTextArea"] [data-baseweb="textarea"]:focus-within {border-color:#2861c9;}
+.st-key-suggestions button {border-radius:30px; border:1px solid #cfddf0; background:#f6f9ff; color:#214e91; min-height:2rem;}
+.st-key-suggestions button:hover {border-color:#2861c9; background:#edf4ff;}
+.st-key-suggestions button p {font-size:.88rem;}
+.st-key-review_start button {min-height:2.8rem; border-radius:10px; font-weight:600;}
+[data-testid="stMain"] [data-testid="stCaptionContainer"] {color:#53647d;}
+.st-key-desktop {padding:.75rem .2rem;}
+.st-key-results [data-testid="stText"] {font-family:inherit; line-height:1.6;}
+@media (max-width:640px) {
+    [data-testid="stMainBlockContainer"] {padding:4rem .8rem 2rem;}
+    .st-key-workspace:not(:has(.st-key-edit_inputs)), .st-key-evidence_inspector {padding:.8rem;}
+    [data-testid="stFileUploaderDropzone"] {padding:.75rem;}
+    .st-key-suggestions button {padding:.25rem .55rem;}
 }
 </style>
 """, unsafe_allow_html=True)
@@ -66,26 +70,8 @@ def change_api_access():
     st.session_state["gemini_consent"] = False
 
 
-st.markdown('<div class="eyebrow">DOCUMENT ANALYSIS</div>', unsafe_allow_html=True)
-st.title("Document Review Agent")
-st.write("Ask a question about your documents. Get findings with citations you can open and check.")
-st.caption("Compare reports, check a claim, or find missing evidence.")
-
-if HOSTED:
-    with st.container(border=True):
-        st.subheader("Local edition")
-        st.write("For confidential files, use the desktop app. Search offline without an AI model or PDF size limit.")
-        release = "https://github.com/MehdiMarzban-eng/document-review-agent/releases/download/local-preview-v0.4.0"
-        st.markdown(f"[Windows]({release}/Document-Review-Setup.exe) · **41 MB**  |  "
-                    f"[Mac]({release}/Document-Review-Setup.dmg) · **~45 MB**")
-        st.caption("Total app download including setup. Optional local AI adds ~6.2 GB on Windows or ~4.9 GB on Mac.")
-        with st.expander("Setup details"):
-            st.write("Windows x64, Intel Mac or Apple silicon. Run the installer and choose Install.")
-            st.write("Find passages shows excerpts and page references. Ask local AI generates answers and asks before downloading.")
-            st.markdown("| Optional AI | Windows | Mac |\n| --- | ---: | ---: |\n| Ollama | ~1.47 GB | ~167 MB |\n| Qwen2.5 7B | ~4.7 GB | ~4.7 GB |")
-            st.write("For AI, allow 14 GB of free space. 16 GB RAM recommended.")
-            st.caption("Unsigned preview. Local processing does not guarantee confidentiality.")
-            st.markdown("[Setup help and limitations](https://github.com/MehdiMarzban-eng/document-review-agent/blob/main/docs/local-edition.md)")
+st.title("Document Review Agent", anchor=False)
+st.write("Ask questions about your documents and check each answer against the original text.")
 
 
 def clear_workspace():
@@ -103,7 +89,13 @@ server_key = "" if LOCAL_ONLY else secret_setting("GEMINI_API_KEY")
 shared_key = isinstance(server_key, str) and bool(server_key.strip())
 use_shared_key = shared_key
 mode = "Local Ollama model" if LOCAL_ONLY else "Gemini API"
-with st.expander("Review settings", expanded=False):
+has_result = bool(st.session_state.get("review_result"))
+workspace = st.container(key="workspace", gap="small")
+if has_result:
+    workspace = workspace.expander("Edit question or documents", key="edit_inputs")
+results = st.container(key="results")
+settings = st.expander("Review settings", icon=":material/tune:")
+with settings:
     if not HOSTED and not LOCAL_ONLY:
         mode = st.selectbox("Review engine", ["Gemini API", "Local Ollama model"], on_change=discard_review)
     if mode == "Gemini API" and shared_key:
@@ -119,15 +111,13 @@ with st.expander("Review settings", expanded=False):
         model = st.text_input("Gemini model", value="gemini-3.5-flash-lite")
 
 if mode == "Gemini API":
-    st.info("Gemini review · AI findings grounded in your documents. Runs only when you choose Start review.")
-    st.warning("Public preview: use public or fictional documents. Gemini receives your question, retrieved text and document metadata.")
     if use_shared_key:
         key = server_key.strip()
         model = secret_setting("GEMINI_MODEL", "gemini-3.5-flash-lite")
-        st.caption("Using the demo's Gemini key. No API key needed; shared request limits apply. For your own key, open Review settings.")
     else:
-        st.caption("Using your own Gemini key. It is sent to this app’s server, kept in session memory and not saved to disk by the app. Your Google quotas and billing apply. Clear documents and review removes the entered key from current app state.")
-        key = st.text_input("Gemini API key", type="password", key="visitor_key", on_change=discard_review)
+        with settings:
+            st.caption("Your key goes to this server and stays in session memory. Your Google quotas and billing apply. Clear documents and review to remove it.")
+            key = st.text_input("Gemini API key", type="password", key="visitor_key", on_change=discard_review)
 else:
     if LOCAL_ONLY:
         st.info("Local edition · Documents and AI processing stay on this computer in this configuration. No Google connection or API key is used.")
@@ -138,22 +128,35 @@ else:
 
 def change_source():
     discard_review()
+    st.session_state["gemini_consent"] = False
     st.session_state["review_question"] = DEMO_QUESTION if st.session_state["source_choice"] == "Try the example reports" else ""
 
 
-st.subheader("1. Choose your documents")
-source_choice = st.radio("Document source", ["Upload my documents", "Try the example reports"], horizontal=True,
-                         key="source_choice", on_change=change_source)
-use_samples = source_choice == "Try the example reports"
-if use_samples:
-    st.write("These are two fictional model-evaluation reports. Report A and Report B describe different error and latency results, with limitations on robustness and deployment. Ask the example question below to see the model compare their evidence.")
-    for path in sorted((ROOT / "samples").glob("*.md")):
-        with st.expander(path.name):
-            st.text(path.read_text(encoding="utf-8"))
-else:
-    uploads = st.file_uploader("Upload 1–8 documents", type=["pdf", "txt", "md"], accept_multiple_files=True,
-                               key=f"uploads_{st.session_state.get('upload_epoch', 0)}", on_change=discard_review)
-    st.caption("Readable PDFs, TXT or MD · Up to 8 files, 20 MB each. Scanned PDFs need OCR first. " + ("Files are processed on this computer." if LOCAL_ONLY else "Selecting a file uploads it to the hosting server immediately."))
+def suggest(prompt):
+    discard_review()
+    st.session_state["review_question"] = prompt
+
+
+with workspace:
+    source_choice = st.radio("Document source", ["Upload my documents", "Try the example reports"],
+                             horizontal=True, label_visibility="collapsed",
+                             key="source_choice", on_change=change_source)
+    use_samples = source_choice == "Try the example reports"
+    if use_samples:
+        st.write("Compare two fictional reports on model accuracy and speed. We’ve filled in a question to get you started.")
+        with st.expander("Read the example reports"):
+            for path in sorted((ROOT / "samples").glob("*.md")):
+                st.text(path.read_text(encoding="utf-8"))
+    else:
+        if HOSTED:
+            st.caption("Public files only. Files upload to this server immediately. For confidential files, use the desktop app below.")
+        elif not LOCAL_ONLY:
+            st.caption("Selecting a file uploads it to this server immediately. Use public or fictional documents only.")
+        uploads = st.file_uploader("Add up to 8 files", type=["pdf", "txt", "md"], accept_multiple_files=True,
+                                   key=f"uploads_{st.session_state.get('upload_epoch', 0)}",
+                                   on_change=discard_review, label_visibility="collapsed")
+        st.caption("Up to 8 files · PDFs need selectable text.")
+
 
 documents = sorted((ROOT / "samples").glob("*.md")) if use_samples else uploads
 document_keys = [f"selected_doc_{'sample' if use_samples else 'upload'}_{getattr(doc, 'file_id', str(doc))}"
@@ -164,39 +167,50 @@ def select_documents(keys, selected):
         st.session_state[name] = selected
     discard_review()
 
-if documents:
-    for name in document_keys:
-        st.session_state.setdefault(name, True)
-    st.caption("Questions use checked documents.")
-    select_column, clear_column, _ = st.columns([1, 1, 4])
-    select_column.button("Select all", on_click=select_documents, args=(document_keys, True), key="select_documents")
-    clear_column.button("Clear selection", on_click=select_documents, args=(document_keys, False), key="unselect_documents")
-    selected_documents = [doc for doc, name in zip(documents, document_keys)
-                          if st.checkbox(doc.name, key=name, on_change=discard_review)]
-else:
-    selected_documents = []
+with workspace:
+    if documents:
+        for name in document_keys:
+            st.session_state.setdefault(name, True)
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.caption("Include in review")
+            st.button("Select all", type="tertiary", on_click=select_documents, args=(document_keys, True), key="select_documents")
+            st.button("Clear selection", type="tertiary", on_click=select_documents, args=(document_keys, False), key="unselect_documents")
+        selected_documents = [doc for doc, name in zip(documents, document_keys)
+                              if st.checkbox(doc.name, key=name, on_change=discard_review)]
+    else:
+        selected_documents = []
 
-st.subheader("2. Ask a question")
-st.session_state.setdefault("review_question", DEMO_QUESTION if use_samples else "")
-question = st.text_area("What would you like to find out?",
-                        placeholder="Example: What evidence supports the main conclusion, and what limitations are reported?",
-                        max_chars=2000, height=110, key="review_question", on_change=discard_review)
-if use_samples and not question:
-    st.caption("Example question: " + DEMO_QUESTION)
-if mode == "Gemini API":
-    cloud_allowed = st.checkbox("I agree to send my question, document metadata and retrieved text to Google Gemini.", key="gemini_consent")
-ready = bool(question.strip()) and bool(selected_documents) and (
-    bool(key) and cloud_allowed if mode == "Gemini API" else bool(model.strip()))
-if not ready:
-    st.caption("Choose documents, enter a question, and complete the model settings and consent above to begin.")
-run_review = st.button("Start review with Gemini" if mode == "Gemini API" else "Start local review",
-                       type="primary", key="review_start", disabled=not ready, use_container_width=True)
+    st.subheader("What would you like to know?", anchor=False)
+    question = st.text_area("Your question", label_visibility="collapsed",
+                            placeholder="What are the main takeaways?",
+                            max_chars=2000, height=90, key="review_question", on_change=discard_review)
+    prompts = {
+        "Key findings": "What are the main findings of each document? Explain in plain language and cite the supporting passages.",
+        "Compare documents": "Where do these documents agree or disagree? Compare their conclusions and cite evidence from each.",
+        "Limitations": "What limitations do the authors report, and how do those affect their conclusions?",
+    }
+    with st.container(horizontal=True, key="suggestions", gap="xsmall"):
+        for label, prompt in prompts.items():
+            st.button(label, key=f"suggest_{label}", on_click=suggest, args=(prompt,))
+    if mode == "Gemini API":
+        cloud_allowed = st.checkbox("I agree to send my question, file details and relevant passages to Google Gemini for review.", key="gemini_consent")
+    ready = bool(question.strip()) and bool(selected_documents) and (
+        bool(key) and cloud_allowed if mode == "Gemini API" else bool(model.strip()))
+    if len(uploads) > 8:
+        st.error("Remove extra files to review up to 8 at a time.")
+        ready = False
+    elif mode == "Gemini API" and not key:
+        st.caption("Enter your Gemini API key in Review settings below.")
+    elif documents and not selected_documents:
+        st.caption("Select at least one document.")
+    elif selected_documents and not question.strip():
+        st.caption("Enter a question or choose a suggestion.")
+    run_review = st.button("Start review with Gemini" if mode == "Gemini API" else "Start local review",
+                           type="primary", key="review_start", disabled=not ready, width="stretch")
 
-findings_column, evidence_column = st.columns([1.65, 1], gap="large")
-with findings_column:
+with workspace:
     if run_review:
-        st.session_state.pop("review_result", None)
-        st.session_state.pop("inspected_passage", None)
+        discard_review()
         try:
             if mode == "Gemini API" and (not cloud_allowed or not key):
                 raise ValueError("Enter a key and enable sending retrieved text to Gemini.")
@@ -223,83 +237,81 @@ with findings_column:
                     result = review(corpus, question, provider, budget)
                 result["mode"] = mode
                 st.session_state["review_result"] = result
+                st.rerun()
         except (ValueError, OSError, UnicodeError) as error:
             st.error(str(error))
 
-    st.markdown("## 3. Review the findings")
-    result = st.session_state.get("review_result")
-    citations = {}
-    if result:
-        answer = result.get("answer")
-        st.caption(f"{result['mode']} · {result['model_requests']} model requests · {result['elapsed_seconds']} seconds")
-        if answer:
-            st.caption(answer["status"].replace("_", " ").upper())
-            if not answer["claims"]:
-                st.info("The retrieved evidence did not support an answer.")
-            for number, claim in enumerate(answer["claims"], start=1):
-                with st.container(key=f"finding_card_{number}"):
-                    st.caption(f"FINDING {number:02d}")
-                    st.text(claim["text"])
-                    for index, citation in enumerate(claim["evidence"]):
-                        identity = citation["passage_id"]
-                        citations[identity] = citation
-                        if st.button(f"{citation['source_name']} · page {citation['pdf_page']} ↗",
-                                     key=f"cite_{number}_{index}"):
-                            st.session_state["inspected_passage"] = identity
-            if answer["unanswered_parts"]:
-                st.markdown("### Not fully answered")
-                for missing in answer["unanswered_parts"]:
-                    st.text(missing)
-            coverage = result.get("document_coverage")
-            if coverage:
-                st.caption(f"Passages available: {coverage['in_context']}/{coverage['total']} selected documents. "
-                           f"Cited: {coverage['cited']}/{coverage['total']}.")
-                if coverage["not_cited"]:
-                    with st.expander("No citations in this answer"):
-                        for name in coverage["not_cited"]:
-                            st.text(name)
-            if result.get("coverage_check") == "unavailable":
-                st.caption("Final answer check was unavailable. Check the cited passages.")
-        else:
-            st.warning(result.get("clarification") or result.get("error") or
-                       "The request budget was reached without an accepted final answer. Inspect the activity below.")
-    else:
-        with st.container(key="findings_empty"):
-            st.markdown("### Your review will appear here")
-            st.write("Ask about the evidence behind a conclusion, compare approaches, or identify what still needs testing.")
-            st.caption("Findings link to source passages you can inspect alongside the review.")
 
-with evidence_column:
-    with st.container(key="evidence_inspector"):
-        st.subheader("Evidence inspector")
-        st.caption("SOURCE PASSAGES")
-        if citations:
-            selected = st.session_state.get("inspected_passage", next(iter(citations)))
-            if selected not in citations:
-                selected = next(iter(citations))
-            citation = citations[selected]
-            st.text(citation["source_name"])
-            st.caption(f"PDF / logical page {citation['pdf_page']} · document label {citation['page_label']}")
-            st.divider()
-            st.text(citation["passage_text"])
-            st.divider()
-            st.caption("Resolved from the source document. Check that this passage supports the finding.")
-        else:
-            st.write("Select a source beneath a finding to inspect its evidence here.")
-            st.caption("Page references and original source text stay together throughout the review.")
-
+result = st.session_state.get("review_result")
 if result:
-    st.divider()
-    with st.expander("Review activity", expanded=False):
-        st.caption(f"Stopped: {result['stop_reason']} · {result.get('decision_steps', len(result['trace']))} decision steps")
-        if result.get("workflow"):
-            st.write("LangGraph workflow")
-            st.text(" → ".join(result["workflow"]))
-            st.caption("Retrieval finds passages. The model can request another search or page. Validation checks citation IDs against the retrieved text.")
-        st.json(result["trace"])
-    st.caption("Check each cited passage before relying on a finding. The download contains source excerpts.")
-    st.download_button("Download review and source excerpts", json.dumps(result, ensure_ascii=False, indent=2),
-                       "document-review.json", "application/json")
+    with results:
+        st.subheader("Review findings", anchor=False)
+        st.text(question)
+        if (result.get("answer") or {}).get("claims"):
+            findings_column, evidence_column = st.columns([1.15, 1], gap="medium")
+        else:
+            findings_column = st.container()
+        citations = {}
+        with findings_column:
+            answer = result.get("answer")
+            st.caption(f"{result['mode']} · {result['model_requests']} model requests · {result['elapsed_seconds']} seconds")
+            if answer:
+                st.caption(answer["status"].replace("_", " ").upper())
+                if not answer["claims"]:
+                    st.info("The retrieved evidence did not support an answer.")
+                for number, claim in enumerate(answer["claims"], start=1):
+                    with st.container(key=f"finding_card_{number}"):
+                        st.caption(f"FINDING {number:02d}")
+                        st.text(claim["text"])
+                        for index, citation in enumerate(claim["evidence"]):
+                            identity = citation["passage_id"]
+                            citations[identity] = citation
+                            if st.button(f"{citation['source_name']} · page {citation['pdf_page']} ↗",
+                                         key=f"cite_{number}_{index}"):
+                                st.session_state["inspected_passage"] = identity
+                if answer["unanswered_parts"]:
+                    st.markdown("### Not fully answered")
+                    for missing in answer["unanswered_parts"]:
+                        st.text(missing)
+                coverage = result.get("document_coverage")
+                if coverage:
+                    st.caption(f"Passages available: {coverage['in_context']}/{coverage['total']} selected documents. "
+                               f"Cited: {coverage['cited']}/{coverage['total']}.")
+                    if coverage["not_cited"]:
+                        with st.expander("No citations in this answer"):
+                            for name in coverage["not_cited"]:
+                                st.text(name)
+                if result.get("coverage_check") == "unavailable":
+                    st.caption("Final answer check was unavailable. Check the cited passages.")
+            else:
+                st.warning(result.get("clarification") or result.get("error") or
+                           "The request budget was reached without an accepted final answer. Inspect the activity below.")
+        if citations:
+            with evidence_column.container(key="evidence_inspector"):
+                st.subheader("Source evidence", anchor=False)
+                selected = st.session_state.get("inspected_passage", next(iter(citations)))
+                if selected not in citations:
+                    selected = next(iter(citations))
+                citation = citations[selected]
+                st.text(citation["source_name"])
+                st.caption(f"PDF / logical page {citation['pdf_page']} · document label {citation['page_label']}")
+                st.divider()
+                st.text(citation["passage_text"])
+                st.divider()
+                st.caption("Resolved from the source document. Check that this passage supports the finding.")
+
+    with results:
+        st.divider()
+        with st.expander("Review activity", expanded=False):
+            st.caption(f"Stopped: {result['stop_reason']} · {result.get('decision_steps', len(result['trace']))} decision steps")
+            if result.get("workflow"):
+                st.write("LangGraph workflow")
+                st.text(" → ".join(result["workflow"]))
+                st.caption("Retrieval finds passages. The model can request another search or page. Validation checks citation IDs against the retrieved text.")
+            st.json(result["trace"])
+        st.caption("Check each cited passage before relying on a finding. The download contains source excerpts.")
+        st.download_button("Download review and source excerpts", json.dumps(result, ensure_ascii=False, indent=2),
+                           "document-review.json", "application/json")
 
 with st.expander("Where does my document go?"):
     st.write("Uploads are processed on the computer running this app. On the public preview, that is the hosting server. Temporary working files are removed when processing ends; uploads and review excerpts can remain in session memory.")
@@ -310,4 +322,20 @@ with st.expander("Where does my document go?"):
         st.markdown("[Google API data-use terms](https://ai.google.dev/gemini-api/terms) · [Google retention guidance](https://ai.google.dev/gemini-api/docs/zdr)")
     st.caption("Clear documents and review removes the app’s current upload selection and review state. It cannot erase copies already sent to a provider or exported to a file, or guarantee secure erasure of server memory/disk. Exported reviews contain document excerpts.")
 
-st.button("Clear documents and review", key="clear_review", on_click=clear_workspace)
+if documents or (mode == "Gemini API" and not use_shared_key) or question or has_result or cloud_allowed:
+    results.button("Clear documents and review", key="clear_review", on_click=clear_workspace, type="tertiary")
+
+if HOSTED:
+    with st.container(key="desktop", gap="xsmall"):
+        st.markdown("**Confidential files?** Use the desktop app for offline search without a PDF size limit.")
+        release = "https://github.com/MehdiMarzban-eng/document-review-agent/releases/download/local-preview-v0.4.0"
+        st.markdown(f"[Windows]({release}/Document-Review-Setup.exe) · **41 MB**  |  "
+                    f"[Mac]({release}/Document-Review-Setup.dmg) · **~45 MB**")
+        st.caption("Sizes include setup. Optional local AI adds ~6.2 GB on Windows or ~4.9 GB on Mac.")
+        with st.expander("Setup details"):
+            st.write("Windows x64, Intel Mac or Apple silicon. Run the installer and choose Install.")
+            st.write("Find passages shows excerpts and page references. Ask local AI generates answers and asks before downloading.")
+            st.markdown("| Optional AI | Windows | Mac |\n| --- | ---: | ---: |\n| Ollama | ~1.47 GB | ~167 MB |\n| Qwen2.5 7B | ~4.7 GB | ~4.7 GB |")
+            st.write("For AI, allow 14 GB of free space. 16 GB RAM recommended.")
+            st.caption("Unsigned preview. Local processing does not guarantee confidentiality.")
+            st.markdown("[Setup help and limitations](https://github.com/MehdiMarzban-eng/document-review-agent/blob/main/docs/local-edition.md)")

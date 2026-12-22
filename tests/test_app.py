@@ -53,6 +53,25 @@ class AppTests(unittest.TestCase):
             self.assertFalse(app.checkbox(key="gemini_consent").value)
             self.assertEqual(app.session_state["shared_model_requests"], allowance)
 
+    def test_suggestions_and_results_are_explicit(self):
+        with patch("providers.Gemini", return_value=Walkthrough()) as provider:
+            app = self.app()
+            self.assertFalse(any(h.value == "Source evidence" for h in app.subheader))
+            app.radio(key="source_choice").set_value("Try the example reports").run()
+            app.button(key="suggest_Key findings").click().run()
+            self.assertIn("main findings", app.text_area[0].value)
+            provider.assert_not_called()
+            app.checkbox(key="gemini_consent").check().run()
+            app.button(key="review_start").click().run(timeout=30)
+            self.assertFalse(app.exception)
+            self.assertTrue(any(h.value == "Source evidence" for h in app.subheader))
+            app.button(key="cite_1_0").click().run()
+            provider.assert_called_once()
+            app.button(key="suggest_Limitations").click().run()
+            self.assertNotIn("review_result", app.session_state)
+            app.radio(key="source_choice").set_value("Upload my documents").run()
+            self.assertFalse(app.checkbox(key="gemini_consent").value)
+
     def test_source_changes_discard_previous_findings(self):
         with patch("providers.Gemini", return_value=Walkthrough()):
             app = self.app()
