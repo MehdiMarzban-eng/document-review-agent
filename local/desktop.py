@@ -10,7 +10,7 @@ from tkinter.scrolledtext import ScrolledText
 
 
 class ReviewWindow:
-    def __init__(self, root, launcher, auto_start=True):
+    def __init__(self, root, launcher):
         self.root, self.launcher = root, launcher
         self.paths, self.citations = [], []
         self.document_vars, self.document_checks = {}, []
@@ -23,33 +23,41 @@ class ReviewWindow:
         root.geometry("1050x760")
         root.minsize(760, 580)
         root.protocol("WM_DELETE_WINDOW", self.close)
-        self.setup_page = ttk.Frame(root, padding=32)
-        self.setup_page.pack(fill="both", expand=True)
-        ttk.Label(self.setup_page, text="Document Review Agent", font=("", 22, "bold")).pack(anchor="w")
-        self.setup_status = tk.StringVar(value="Preparing local AI…")
-        ttk.Label(self.setup_page, textvariable=self.setup_status, wraplength=680).pack(anchor="w", pady=20)
-        self.progress = ttk.Progressbar(self.setup_page, maximum=100)
-        self.progress.pack(fill="x")
-        self.retry = ttk.Button(self.setup_page, text="Install local AI", command=self.begin_setup)
-        self.retry.pack(anchor="w", pady=20)
-        ttk.Label(self.setup_page, text="Ollama · Qwen2.5 7B · Processing stays on this computer.").pack(anchor="w")
-        self.build_review()
+        self.preparing = False
         self.update_button = ttk.Button(root, text="Check for updates", command=self.check_updates)
         self.update_button.pack(side="bottom", anchor="e", padx=20, pady=8)
-        if auto_start:
-            root.after(0, self.begin_setup)
+        self.build_review()
+        self.review_page.pack(fill="both", expand=True)
         self.poll_id = root.after(100, self.poll)
 
-    def begin_setup(self):
-        self.retry.pack_forget()
-        self.launcher.update("working", "Preparing local AI…", 0)
-        threading.Thread(target=self.launcher.setup, daemon=True).start()
+    def begin_setup(self, allow_download=False):
+        self.preparing = True
+        self.set_busy(True)
+        self.launcher.update("working", "Starting local AI…", 0)
+        threading.Thread(target=self.launcher.setup, kwargs={"allow_download": allow_download},
+                         daemon=True).start()
+
+    def setup_finished(self, state):
+        self.preparing = False
+        self.set_busy(False)
+        if state["status"] == "ready":
+            self.start_review(use_ai=True)
+        elif state["status"] == "needs_download":
+            size = "6.2 GB" if self.launcher.PLATFORM == "windows-x64" else "4.9 GB"
+            if messagebox.askokcancel("Download local AI?",
+                    f"Ollama and Qwen2.5 7B need about {size} of downloads and 14 GB of free space.\n\n"
+                    "You can keep searching without AI.", parent=self.root, default="cancel"):
+                self.begin_setup(allow_download=True)
+            else:
+                self.status.set("Download cancelled. You can still find passages.")
+        else:
+            self.status.set(state["message"] + " You can still find passages.")
 
     def build_review(self):
         self.review_page = ttk.Frame(self.root, padding=20)
         page = self.review_page
         ttk.Label(page, text="Document Review Agent", font=("", 20, "bold")).pack(anchor="w")
-        ttk.Label(page, text="Local AI · Ollama / Qwen2.5 7B").pack(anchor="w", pady=(0, 12))
+        ttk.Label(page, text="Offline search · Find exact excerpts or use optional AI on this computer.").pack(anchor="w", pady=(0, 12))
         bar = ttk.Frame(page)
         bar.pack(fill="x")
         self.add = ttk.Button(bar, text="Add documents", command=self.choose_documents)
@@ -80,14 +88,16 @@ class ReviewWindow:
             scrollregion=self.document_canvas.bbox("all")))
         self.document_canvas.bind("<Configure>", lambda event: self.document_canvas.itemconfigure(row_window, width=event.width))
         self.document_canvas.bind("<MouseWheel>", self.scroll_documents)
-        ttk.Label(page, text="What would you like to find out?").pack(anchor="w")
+        ttk.Label(page, text="Enter keywords or a question. For an overview, try “What is the main takeaway?”").pack(anchor="w")
         self.question = ScrolledText(page, height=3, wrap="word", font=("", 11))
         self.question.pack(fill="x", pady=6)
         self.question.bind("<<Modified>>", self.question_changed)
         actions = ttk.Frame(page)
         actions.pack(fill="x", pady=6)
-        self.start = ttk.Button(actions, text="Review documents", command=self.start_review, state="disabled")
+        self.start = ttk.Button(actions, text="Find passages", command=self.start_review, state="disabled")
         self.start.pack(side="left")
+        self.ai = ttk.Button(actions, text="Ask local AI…", command=self.ask_ai, state="disabled")
+        self.ai.pack(side="left", padx=(8, 0))
         self.export = ttk.Button(actions, text="Save review", command=self.save_review, state="disabled")
         self.export.pack(side="left", padx=8)
         self.status = tk.StringVar(value="Ready")
@@ -123,6 +133,7 @@ class ReviewWindow:
 
     def invalidate(self):
         self.result, self.citations = None, []
+        self.status.set("Ready")
         self.set_text(self.findings, "")
         self.set_text(self.passage, "")
         self.sources.delete(0, "end")
@@ -132,6 +143,7 @@ class ReviewWindow:
                        "Choose PDF, TXT or MD files. No fixed document or file-size cap.")
         valid = selected and self.question.get("1.0", "end").strip() and not self.busy
         self.start.configure(state="normal" if valid else "disabled")
+        self.ai.configure(state=self.start["state"])
 
     def selected_paths(self):
         return [path for path in self.paths if self.document_vars[path].get()]
@@ -185,15 +197,27 @@ class ReviewWindow:
     def set_busy(self, busy):
         self.busy = busy
         self.update_button.configure(state="disabled" if busy else "normal")
-        for widget in (self.add, self.clear, self.start, self.select_all, self.select_none, *self.document_checks):
+        for widget in (self.add, self.clear, self.start, self.ai, self.select_all, self.select_none, *self.document_checks):
             widget.configure(state="disabled" if busy else "normal")
         self.question.configure(state="disabled" if busy else "normal")
         if not busy:
             valid = self.selected_paths() and self.question.get("1.0", "end").strip()
             self.start.configure(state="normal" if valid else "disabled")
+        self.ai.configure(state=self.start["state"])
         self.export.configure(state="normal" if self.result and not busy else "disabled")
 
-    def start_review(self):
+    def ask_ai(self):
+        if self.busy:
+            return
+        if len(self.question.get("1.0", "end").strip()) > 2000:
+            self.status.set("Use a question of up to 2,000 characters.")
+            return
+        if self.launcher.STATE["status"] == "ready":
+            self.start_review(use_ai=True)
+        else:
+            self.begin_setup()
+
+    def start_review(self, use_ai=False):
         question = self.question.get("1.0", "end").strip()
         paths = self.selected_paths()
         if not paths or not question or len(question) > 2000:
@@ -201,17 +225,23 @@ class ReviewWindow:
             return
         self.invalidate()
         self.set_busy(True)
-        self.status.set("Reviewing documents…")
+        self.status.set("Reviewing with local AI…" if use_ai else "Finding passages…")
         def work():
             try:
                 from agent import review
                 from corpus import Corpus
-                from providers import Ollama
                 signature = tuple((p, Path(p).stat().st_size, Path(p).stat().st_mtime_ns) for p in paths)
                 if not self.corpus_cache or self.corpus_cache[0] != signature:
                     self.corpus_cache = (signature, Corpus.from_paths(paths, max_documents=None,
                         max_file_bytes=None, max_pages=None, max_passages=None))
-                result = review(self.corpus_cache[1], question, Ollama(self.launcher.MODEL, port=11435))
+                provider = None
+                if use_ai:
+                    from providers import Ollama
+                    provider = Ollama(self.launcher.MODEL, port=11435)
+                result = review(self.corpus_cache[1], question, provider)
+                if use_ai and result.get("stop_reason") == "error":
+                    self.launcher.stop_children()
+                    self.launcher.update("idle", "Ready")
                 self.events.put(("result", result))
             except Exception as error:
                 self.events.put(("error", str(error)))
@@ -220,15 +250,11 @@ class ReviewWindow:
     def poll(self):
         with self.launcher.LOCK:
             state = dict(self.launcher.STATE)
-        self.setup_status.set(state["message"])
-        self.progress["value"] = state["progress"]
-        self.update_button.configure(state="disabled" if self.busy or self.updating or state["status"] == "working" else "normal")
-        if state["status"] == "ready" and self.setup_page.winfo_manager():
-            self.setup_page.pack_forget()
-            self.review_page.pack(fill="both", expand=True)
-        elif state["status"] == "error":
-            self.retry.configure(text="Retry setup")
-            self.retry.pack(anchor="w", pady=20)
+        if self.preparing:
+            if state["status"] == "working":
+                self.status.set(state["message"])
+            else:
+                self.setup_finished(state)
         try:
             while True:
                 kind, value = self.events.get_nowait()
@@ -238,14 +264,12 @@ class ReviewWindow:
                     self.offer_update(value)
                 elif kind == "update_progress":
                     self.status.set(value)
-                    self.setup_status.set(value)
                 elif kind == "update_ready":
                     self.finish_update(value)
                     return
                 elif kind == "update_error":
                     self.updating = False
                     self.update_button.configure(state="normal")
-                    self.retry.configure(state="normal")
                     if self.review_page.winfo_manager():
                         self.set_busy(False)
                     messagebox.showinfo("App updates", value, parent=self.root)
@@ -298,7 +322,6 @@ class ReviewWindow:
         self.updating = True
         self.set_busy(True)
         self.update_button.configure(state="disabled")
-        self.retry.configure(state="disabled")
         def work():
             try:
                 import updates
@@ -313,11 +336,11 @@ class ReviewWindow:
         import updates
         try:
             self.launcher.stop_children()
+            self.launcher.update("idle", "Ready")
             updates.activate(self.launcher.DATA, self.launcher.ROOT, destination, self.launcher.PLATFORM)
         except Exception as error:
             self.events.put(("update_error", str(error)))
-            self.retry.configure(state="normal")
-            self.begin_setup()
+            self.launcher.update("idle", "Ready")
             self.poll_id = self.root.after(100, self.poll)
             return
         self.close()
@@ -330,7 +353,12 @@ class ReviewWindow:
             self.status.set(result.get("clarification") or result.get("error") or
                             "Review budget reached. Try selecting one document or narrowing the question.")
             return
-        self.status.set(answer["status"].replace("_", " ").capitalize())
+        excerpts = result.get("answer_kind") == "source_excerpts"
+        if excerpts:
+            self.status.set("Source excerpts · No AI used" if answer["claims"] else
+                            "No close keyword matches. Try fewer terms or ask local AI.")
+        else:
+            self.status.set("Local AI · " + answer["status"].replace("_", " ").capitalize())
         lines = []
         for number, claim in enumerate(answer["claims"], 1):
             lines.append(f"{number}. {claim['text']}")
@@ -341,13 +369,19 @@ class ReviewWindow:
                 lines.append(label)
             lines.append("")
         document_coverage = result.get("document_coverage", {})
-        if document_coverage:
+        if document_coverage and excerpts:
+            lines.append(f"Excerpts from {document_coverage['cited']} of {document_coverage['total']} documents.")
+            if document_coverage["not_cited"]:
+                lines += ["No close keyword match", *document_coverage["not_cited"]]
+        elif document_coverage:
             lines += [f"Passages available: {document_coverage['in_context']}/{document_coverage['total']} selected documents. "
                       f"Cited: {document_coverage['cited']}/{document_coverage['total']}."]
             if document_coverage.get("not_cited"):
                 lines += ["No citations in this answer:", *document_coverage["not_cited"]]
         if answer["unanswered_parts"]:
             lines += ["", "Not fully answered:", *answer["unanswered_parts"]]
+        if result.get("workflow"):
+            lines += ["", "Review steps", " → ".join(result["workflow"])]
         if result.get("coverage_check") == "unavailable":
             lines += ["", "Final answer check was unavailable. Check the cited passages."]
         self.set_text(self.findings, "\n".join(lines))
@@ -358,7 +392,16 @@ class ReviewWindow:
     def inspect(self, event=None):
         selected = self.sources.curselection()
         if selected and selected[0] < len(self.citations):
-            self.set_text(self.passage, self.citations[selected[0]]["passage_text"])
+            citation = self.citations[selected[0]]
+            self.set_text(self.passage, citation["passage_text"])
+            if self.result.get("answer_kind") == "source_excerpts":
+                excerpt = self.result["answer"]["claims"][selected[0]]["text"]
+                offset = citation["passage_text"].find(excerpt)
+                if offset >= 0:
+                    start = f"1.0 + {offset} chars"
+                    self.passage.tag_configure("excerpt", background="#ffecaa", foreground="#17243b")
+                    self.passage.tag_add("excerpt", start, f"{start} + {len(excerpt)} chars")
+                    self.passage.see(start)
 
     def save_review(self):
         if self.result:
@@ -377,12 +420,10 @@ class ReviewWindow:
         self.root.destroy()
 
 
-def run_window(auto_start=None, launcher=None):
+def run_window(launcher=None):
     if launcher is None:
         import launcher
     sys.path.insert(0, str(launcher.ROOT / "app"))
     root = tk.Tk()
-    if auto_start is None:
-        auto_start = launcher.STATE["installed"] or "--install" in sys.argv
-    ReviewWindow(root, launcher, auto_start=auto_start)
+    ReviewWindow(root, launcher)
     root.mainloop()

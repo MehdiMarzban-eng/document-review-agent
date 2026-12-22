@@ -29,7 +29,7 @@ def build(platform):
     subprocess.run([str(executable), "-m", "pip", "install", "--disable-pip-version-check", "-r", str(ROOT / "local" / "requirements.txt")], check=True)
     app = folder / "app"
     app.mkdir()
-    for name in ("agent.py", "corpus.py", "providers.py", "evidence_answers.py", "evidence_search.py", "demo.py", "question_understanding.py"):
+    for name in ("agent.py", "corpus.py", "providers.py", "evidence_answers.py", "evidence_search.py", "excerpts.py", "demo.py", "question_understanding.py"):
         source = ROOT / name
         shutil.copy2(source, app / source.name)
     shutil.copytree(ROOT / "samples", app / "samples")
@@ -37,16 +37,16 @@ def build(platform):
     for name in ("launcher.py", "desktop.py", "updates.py", "downloads.json"):
         shutil.copy2(ROOT / "local" / name, folder / name)
     (folder / "platform.txt").write_text(platform)
-    version = os.environ.get("GITHUB_REF_NAME", "local-preview-v0.3.5")
+    version = os.environ.get("GITHUB_REF_NAME", "local-preview-v0.4.0")
     if not version.startswith("local-preview-"):
-        version = "local-preview-v0.3.5"
+        version = "local-preview-v0.4.0"
     (folder / "version.txt").write_text(version)
     (folder / "START HERE.txt").write_text(
         "DOCUMENT REVIEW LOCAL - PREVIEW\n\n"
         "1. Extract this entire download into a folder on your computer.\n"
         "2. Open Start Document Review.cmd (Windows) or Start Document Review.command (Mac) or Start Document Review.sh (Linux).\n"
-        "3. The app opens a guided setup. Choose Download and install.\n\n"
-        "No separate Python or Ollama installation is needed. First setup downloads Ollama and the model.\n"
+        "3. Add files and find passages. No model download is required.\n\n"
+        "Local AI is optional. The app asks before downloading Ollama and Qwen.\n"
         "Close the app window to stop its local services.\n"
         "This preview is unsigned. Your OS or institution may block it. Do not disable security protections.\n"
         "Use fictional documents until this setup has been verified for your environment.\n"
@@ -80,9 +80,9 @@ def build(platform):
 
 
 def build_installer(platform, out, payload):
-    version = os.environ.get("GITHUB_REF_NAME", "local-preview-v0.3.5")
+    version = os.environ.get("GITHUB_REF_NAME", "local-preview-v0.4.0")
     if not version.startswith("local-preview-"):
-        version = "local-preview-v0.3.5"
+        version = "local-preview-v0.4.0"
     if platform == "windows-x64":
         manifest = out / "install.json"
         manifest.write_text(json.dumps({"version": version,
@@ -105,7 +105,7 @@ def build_installer(platform, out, payload):
             application = stage / "Document Review Agent.app"
             applescript = out / "setup.applescript"
             applescript.write_text('''on run
-    display dialog "Download app dependencies?" with title "Document Review Agent" buttons {"Cancel", "Install"} default button "Install"
+    display dialog "Install Document Review Agent (about 45 MB)? Local AI is optional." with title "Document Review Agent" buttons {"Cancel", "Install"} default button "Install"
     set progress total steps to -1
     set progress description to "Downloading app dependencies..."
     set scriptFile to POSIX path of (path to resource "bootstrap.sh")

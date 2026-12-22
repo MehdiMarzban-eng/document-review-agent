@@ -66,6 +66,20 @@ class LocalTests(unittest.TestCase):
         self.assertEqual(env["OLLAMA_NO_CLOUD"], "1")
         self.assertEqual(env["DOCUMENT_REVIEW_LOCAL_ONLY"], "1")
 
+    def test_missing_model_never_silently_redownloads(self):
+        with tempfile.TemporaryDirectory() as folder:
+            data = Path(folder)
+            (data / "setup-complete.json").write_text("{}")
+            with patch.object(launcher, "DATA", data), patch.object(launcher, "PLATFORM", "windows-x64"), patch.object(
+                    launcher, "engine_path", return_value=data / "ollama.exe"), patch.object(
+                    launcher, "start_engine"), patch.object(launcher, "read_json", return_value={"models": []}), patch.object(
+                    launcher, "pull_model") as pull:
+                launcher.setup()
+                self.assertEqual(launcher.STATE["status"], "needs_download")
+                pull.assert_not_called()
+                launcher.setup(allow_download=True)
+                pull.assert_called_once()
+
     def test_checksum_failure_rejects_download(self):
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder) / "engine.zip"

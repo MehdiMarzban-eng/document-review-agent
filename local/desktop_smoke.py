@@ -47,10 +47,10 @@ def script_window(*, launcher):
             mainloop()
         root.mainloop = run_loop
         return root
-    with patch.object(launcher, 'setup', side_effect=lambda: launcher.update('ready', 'Ready', 100)), \
+    with patch.object(launcher, 'setup', side_effect=AssertionError("Startup must never prepare AI")), \
          patch.object(desktop.tk, 'Tk', side_effect=make_root):
-        original_window(auto_start=True, launcher=launcher)
-    assert states == ['ready'], states
+        original_window(launcher=launcher)
+    assert states == ['idle'], states
 with patch.object(desktop, 'run_window', side_effect=script_window):
     runpy.run_path(str(package / 'launcher.py'), run_name='__main__')
 gc.collect()  # Release the first Tk interpreter on the GUI thread.
@@ -61,17 +61,34 @@ with tempfile.TemporaryDirectory() as data:
     launcher.CANCELLED.clear()
     launcher.PLATFORM = (package / "platform.txt").read_text().strip()
     root = tk.Tk()
-    with patch.object(launcher, "setup", side_effect=lambda: launcher.update("ready", "Ready", 100)):
-        app = ReviewWindow(root, launcher, auto_start=True)
+    with patch.object(launcher, "setup") as setup:
+        app = ReviewWindow(root, launcher)
         wait(root, lambda: bool(app.review_page.winfo_manager()))
-    assert not app.setup_page.winfo_manager(), "Setup did not automatically open review"
+        setup.assert_not_called()
     app.set_documents([str(package / "app" / "samples" / name) for name in ("report-a.md", "report-b.md")])
     assert all(variable.get() for variable in app.document_vars.values())
     app.question.insert("1.0", DEMO_QUESTION)
     root.update()
-    with patch("providers.Ollama", return_value=Walkthrough()):
+    with patch("providers.Ollama") as ollama, patch("socket.socket.connect", side_effect=AssertionError("Network call")):
         app.start_review()
         wait(root, lambda: app.result is not None)
+        ollama.assert_not_called()
+    assert app.result["workflow"] == ["retrieve", "validate"]
+    assert app.result["model_requests"] == 0 and app.result["answer_kind"] == "source_excerpts"
+    assert len(app.citations) == 2 and app.passage.tag_ranges('excerpt')
+    with patch.object(launcher, 'download') as download, patch.object(launcher, 'pull_model') as pull, \
+         patch('desktop.messagebox.askokcancel', return_value=False) as confirm:
+        app.ai.invoke()
+        wait(root, lambda: not app.busy)
+        confirm.assert_called_once()
+        download.assert_not_called()
+        pull.assert_not_called()
+        assert app.result["answer_kind"] == "source_excerpts"
+    with patch.object(launcher, 'setup', side_effect=lambda **kwargs: launcher.update('ready', 'Ready', 100)), \
+         patch("providers.Ollama", return_value=Walkthrough()):
+        app.ai.invoke()
+        wait(root, lambda: not app.busy)
+    assert app.result["workflow"] == ["decide", "tool", "decide", "tool", "decide", "validate"]
     assert app.result["stop_reason"] == "finished", app.result
     assert "1.8" in app.findings.get("1.0", "end")
     assert app.citations and app.passage.get("1.0", "end").strip()

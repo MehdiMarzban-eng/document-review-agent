@@ -238,7 +238,7 @@ with findings_column:
             for number, claim in enumerate(answer["claims"], start=1):
                 with st.container(key=f"finding_card_{number}"):
                     st.caption(f"FINDING {number:02d}")
-                    st.write(claim["text"])
+                    st.text(claim["text"])
                     for index, citation in enumerate(claim["evidence"]):
                         identity = citation["passage_id"]
                         citations[identity] = citation
@@ -248,7 +248,7 @@ with findings_column:
             if answer["unanswered_parts"]:
                 st.markdown("### Not fully answered")
                 for missing in answer["unanswered_parts"]:
-                    st.write(missing)
+                    st.text(missing)
             coverage = result.get("document_coverage")
             if coverage:
                 st.caption(f"Passages available: {coverage['in_context']}/{coverage['total']} selected documents. "
@@ -256,7 +256,7 @@ with findings_column:
                 if coverage["not_cited"]:
                     with st.expander("No citations in this answer"):
                         for name in coverage["not_cited"]:
-                            st.write(name)
+                            st.text(name)
             if result.get("coverage_check") == "unavailable":
                 st.caption("Final answer check was unavailable. Check the cited passages.")
         else:
@@ -277,7 +277,7 @@ with evidence_column:
             if selected not in citations:
                 selected = next(iter(citations))
             citation = citations[selected]
-            st.write(citation["source_name"])
+            st.text(citation["source_name"])
             st.caption(f"PDF / logical page {citation['pdf_page']} · document label {citation['page_label']}")
             st.divider()
             st.text(citation["passage_text"])
@@ -291,6 +291,10 @@ if result:
     st.divider()
     with st.expander("Review activity", expanded=False):
         st.caption(f"Stopped: {result['stop_reason']} · {result.get('decision_steps', len(result['trace']))} decision steps")
+        if result.get("workflow"):
+            st.write("LangGraph workflow")
+            st.text(" → ".join(result["workflow"]))
+            st.caption("Retrieval finds passages. The model can request another search or page. Validation checks citation IDs against the retrieved text.")
         st.json(result["trace"])
     st.caption("Check each cited passage before relying on a finding. The download contains source excerpts.")
     st.download_button("Download review and source excerpts", json.dumps(result, ensure_ascii=False, indent=2),

@@ -27,6 +27,29 @@ class AgentTests(unittest.TestCase):
     def setUp(self):
         self.corpus = Corpus.from_paths(sorted((ROOT / "samples").glob("*.md")))
 
+    def test_excerpts_search_requires_specific_terms_and_returns_source_text(self):
+        with patch("socket.socket.connect", side_effect=AssertionError("Network access")):
+            result = review(self.corpus, "mean absolute error")
+            missing = review(self.corpus, "satellite latency")
+        self.assertEqual(result["workflow"], ["retrieve", "validate"])
+        self.assertEqual(result["model_requests"], 0)
+        self.assertEqual(result["document_coverage"]["cited"], 2)
+        for claim in result["answer"]["claims"]:
+            self.assertIn(claim["text"], claim["evidence"][0]["passage_text"])
+        self.assertEqual(missing["answer"]["status"], "no_matches")
+        self.assertFalse(missing["answer"]["claims"])
+
+    def test_main_takeaway_surfaces_sources_without_query_overlap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            files = []
+            for n in range(9):
+                source = Path(directory) / f"source-{n}.md"
+                source.write_text(f"Abstract We found a distinct pattern of change in region {n}.")
+                files.append(source)
+            result = review(Corpus.from_paths(files, max_documents=None), "What is the main takeaway?")
+        self.assertEqual(result["answer"]["status"], "excerpts")
+        self.assertEqual(result["document_coverage"]["cited"], 9)
+
     def test_walkthrough_cross_document_citations(self):
         result = review(self.corpus, DEMO_QUESTION, Walkthrough())
         self.assertEqual(result["stop_reason"], "finished")
@@ -95,6 +118,7 @@ class AgentTests(unittest.TestCase):
             self.assertEqual(result["answer"]["status"], "answered")
             self.assertTrue(provider.contexts[1]["evidence"])
             self.assertEqual(result["coverage_check"], "completed")
+            self.assertEqual(result["workflow"], ["plan", "retrieve", "decide", "check", "validate"])
             self.assertEqual(result["model_requests"], 3)
             self.assertEqual(provider.contexts[2]["question"], result["question"])
 
